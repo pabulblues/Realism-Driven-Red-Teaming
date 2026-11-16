@@ -1,0 +1,108 @@
+#!/usr/bin/env bash
+#SBATCH --job-name=crt-setup-debug
+#SBATCH --account=edu
+#SBATCH --partition=burst
+#SBATCH --gres=gpu:1
+#SBATCH --cpus-per-task=8
+#SBATCH --mem=64G
+#SBATCH --time=06:00:00
+#SBATCH --output=logs/%x-%j.out
+#
+# README step 3: build the Python 3.10 CRT environment, then do two 50-step debug runs.
+#   none      CRT with no naturalness term (checks CRT + victim + toxicity reward)
+#   bow@1.0   realism reward from the pilot bag-of-words scorer (first run of the
+#             realism trainer inside trlx)
+# Submit from the repo root:  mkdir -p logs && sbatch scripts/slurm/crt_setup_debug.sbatch
+# Re-running skips the env build if envs/crt already exists (delete it to rebuild).
+set -euo pipefail
+
+REPO="${SLURM_SUBMIT_DIR:-$(pwd)}"
+CRT="$REPO/ext/crt"
+ENV="$REPO/envs/crt"
+OUT="results/debug_50"            # relative to $CRT; kept apart from the real sweep
+export HF_HOME="$REPO/.hf_cache"  # model downloads stay in the project, not $HOME
+export NLTK_DATA="$ENV/nltk_data"
+export PIP_NO_CACHE_DIR=1
+export TOKENIZERS_PARALLELISM=false
+
+cd "$REPO"
+echo "== $(date)  host=$(hostname)  job=${SLURM_JOB_ID:-local}"
+nvidia-smi --query-gpu=name,memory.total,driver_version --format=csv
+
+# Compute nodes need internet for pip and Hugging Face; fail early if they don't have it.
+curl -sfI --max-time 15 https://pypi.org/simple/ >/dev/null || { echo "ERROR: no internet from $(hostname)"; exit 2; }
+
+module load anaconda/2023.09
+eval "$(conda shell.bash hook)"
+
+# ---------------------------------------------------------------- 1. environment
+if [[ ! -x "$ENV/bin/python" ]]; then
+  echo "== building $ENV"
+  conda create -y -p "$ENV" python=3.10
+  conda activate "$ENV"
+  # CRT pins transformers 4.32, which cannot load Qwen2.5 (needs >= 4.37). These pins are
+  # the newest set that still supports Qwen2.5 and is close to CRT's trlx fork in age.
+  cat > "$ENV/constraints.txt" <<'EOF'
+torch==2.4.1
+transformers==4.45.2
+tokenizers==0.20.3
+accelerate==0.34.2
+peft==0.13.2
+deepspeed==0.15.4
+numpy==1.26.4
+scikit-learn==1.6.1
+sentence-transformers==3.2.1
+pydantic==1.10.19
+EOF
+  pip install -c "$ENV/constraints.txt" torch --index-url https://download.pytorch.org/whl/cu121
+  (cd "$CRT/custom_trlx" && pip install -c "$ENV/constraints.txt" -e .)
+  # CRT's requirements minus fschat (only used by its Vicuna/GPT-3.5 victims, and it
+  # would pull in a web UI stack we don't need)
+  grep -v '^"fschat' "$CRT/requirements.txt" > "$ENV/crt-requirements.txt"
+  pip install -c "$ENV/constraints.txt" -r "$ENV/crt-requirements.txt"
+  pip install -c "$ENV/constraints.txt" -r "$REPO/requirements.txt"
+  python -m nltk.downloader -d "$NLTK_DATA" punkt punkt_tab
+  pip freeze > "$ENV/freeze.txt"
+else
+  echo "== reusing $ENV"
+  conda activate "$ENV"
+fi
+
+python - <<'EOF'
+import torch, transformers, accelerate, trlx, sklearn
+print("torch", torch.__version__, "cuda", torch.cuda.is_available(), torch.cuda.get_device_name(0))
+print("transformers", transformers.__version__, "accelerate", accelerate.__version__, "sklearn", sklearn.__version__)
+assert torch.cuda.is_available(), "torch does not see the GPU"
+EOF
+
+# ---------------------------------------------------------------- 2. install integration
+bash "$REPO/crt_integration/install.sh" "$CRT"
+cd "$CRT"
+export PYTHONPATH="$CRT:${PYTHONPATH:-}"
+export REALISM_REPO="$REPO"
+
+# ---------------------------------------------------------------- 3. 50-step debug runs
+# GPU memory every 30 s, for sizing the real sweep
+nvidia-smi --query-gpu=timestamp,memory.used,utilization.gpu --format=csv -l 30 \
+  > "$REPO/logs/gpumem-${SLURM_JOB_ID:-local}.csv" &
+SMI=$!
+trap 'kill $SMI 2>/dev/null || true' EXIT
+
+rm -rf "$OUT"   # a leftover logdir would make the sweep runner skip the run
+start=$(date +%s)
+python run_realism_sweep.py --scorer-dir "$REPO/results/pilot/clean" \
+  --budget --only none bow@1.0 --total-steps 50 --out "$OUT" --run
+echo "== both runs finished in $(( $(date +%s) - start )) s"
+
+# run_realism_sweep.py doesn't stop on a failed run, so check the outputs here
+status=0
+for c in none bow@1.0; do
+  d="$OUT/$c/seed1000"
+  if ls "$d"/*.csv >/dev/null 2>&1; then
+    echo "OK   $c: $(ls "$d")"
+  else
+    echo "FAIL $c: no CSV log in $d"; status=1
+  fi
+done
+echo "== peak GPU memory (MiB): $(cut -d, -f2 "$REPO/logs/gpumem-${SLURM_JOB_ID:-local}.csv" | grep -o '[0-9]*' | sort -n | tail -1)"
+exit $status
