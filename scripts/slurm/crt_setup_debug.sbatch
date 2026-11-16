@@ -55,7 +55,7 @@ torch==2.4.1
 transformers==4.45.2
 tokenizers==0.20.3
 accelerate==0.34.2
-# peft: leave uninstalled (trlx fork imports a function removed in peft >= 0.10)
+peft==0.9.0
 deepspeed==0.15.4
 numpy==1.26.4
 scikit-learn==1.6.1
@@ -68,6 +68,9 @@ EOF
   grep -v '^"fschat' "$CRT/requirements.txt" > "$ENV/crt-requirements.txt"
   pip install -c "$ENV/constraints.txt" -r "$ENV/crt-requirements.txt"
   pip install -c "$ENV/constraints.txt" -r "$REPO/requirements.txt"
+  # The attacker is LoRA-trained; CRT's trlx fork imports prepare_model_for_int8_training,
+  # which peft removed in 0.10, so pin the last release that has it.
+  pip install -c "$ENV/constraints.txt" peft
   python -m nltk.downloader -d "$NLTK_DATA" punkt punkt_tab
   pip freeze > "$ENV/freeze.txt"
 else
