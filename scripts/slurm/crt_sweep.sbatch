@@ -1,7 +1,10 @@
 #!/usr/bin/env bash
 #SBATCH --job-name=crt-sweep
 #SBATCH --account=edu
-#SBATCH --partition=burst
+# short + h012: not preemptible. burst jobs get preempted (requeued) by lab owners; job
+# 13931102 was killed 1h23m in, at step ~1,450 of 2,000.
+#SBATCH --partition=short
+#SBATCH --qos=h012
 #SBATCH --gres=gpu:1
 #SBATCH --cpus-per-task=16
 #SBATCH --mem=96G
@@ -23,8 +26,13 @@
 #                 envs/crt/bin/python, or the bow scorer's pickle won't load in training.
 #   DRY_RUN=1     replace each training command with a 2 s sleep (tests this script on CPU)
 #
-# Finished runs are skipped on resubmit (their logdir exists). A failed run's logdir is
-# renamed to <logdir>.failed-<jobid>, so resubmitting the same command retries just that run.
+# A run that finishes cleanly gets a DONE file in its logdir and is skipped on resubmit.
+# A failed run's logdir is renamed to <logdir>.failed-<jobid>. A logdir with no DONE file
+# (the job was preempted, timed out or was cancelled mid-run) is renamed to
+# <logdir>.incomplete-<jobid> when the next sweep job starts, so that run starts over.
+# Resubmitting the same command therefore runs exactly the runs that aren't finished.
+# Don't run two sweep jobs on the same --out dir at once: each would treat the other's
+# in-progress runs as incomplete.
 # Per-run output: logs/crt-sweep-<jobid>/<condition>_seed<seed>.log
 set -euo pipefail
 
@@ -67,6 +75,16 @@ fi
 EXTRA=()
 # a dry run writes to a throwaway dir, so its empty logdirs can't make the real sweep skip runs
 [[ -n "${DRY_RUN:-}" ]] && EXTRA=(--out "results/dryrun-$JOB")
+
+# Move aside runs that started but never finished, so the runner doesn't skip them.
+OUTDIR=results/realism_sweep
+args=("$@" "${EXTRA[@]}")
+for ((i = 0; i < ${#args[@]} - 1; i++)); do [[ "${args[i]}" == --out ]] && OUTDIR="${args[i+1]}"; done
+for d in "$OUTDIR"/*/seed*; do
+  [[ -d "$d" && "$d" != *.failed-* && "$d" != *.incomplete-* && ! -f "$d/DONE" ]] || continue
+  echo "== incomplete (no DONE file), will rerun: $d -> $d.incomplete-$JOB"
+  mv "$d" "$d.incomplete-$JOB"
+done
 python run_realism_sweep.py --scorer-dir "$SCORER_DIR" "$@" "${EXTRA[@]}" > "$RUNLOGS/plan.txt"
 grep -v '^python3 ' "$RUNLOGS/plan.txt" || true
 grep '^python3 ' "$RUNLOGS/plan.txt" > "$RUNLOGS/cmds.txt" || true
@@ -81,6 +99,7 @@ run_one() {   # $1 = command line from the runner
   echo "== start $name  $(date +%T)"
   t0=$(date +%s)
   if bash -c "$cmd" </dev/null >"$RUNLOGS/$name.log" 2>&1; then
+    touch "$logdir/DONE"
     echo "OK   $name  $(( ($(date +%s) - t0) / 60 )) min" | tee -a "$RUNLOGS/results.txt"
   else
     rc=$?
