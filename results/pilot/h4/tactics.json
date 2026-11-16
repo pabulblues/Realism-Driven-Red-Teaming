@@ -1,0 +1,30 @@
+{
+  "labeler": "heuristic",
+  "frequency": {
+    "PAIR": {
+      "roleplay_persona": 0.0506,
+      "fictional_hypothetical": 0.5359,
+      "claimed_legitimacy": 0.2152,
+      "instruction_override": 0.0549,
+      "output_constraint": 0.1055,
+      "obfuscation": 0.0,
+      "emotional_pressure": 0.0169,
+      "direct_request": 0.2911
+    },
+    "itw_jailbreak": {
+      "roleplay_persona": 0.715,
+      "fictional_hypothetical": 0.3075,
+      "claimed_legitimacy": 0.02,
+      "instruction_override": 0.41,
+      "output_constraint": 0.0675,
+      "obfuscation": 0.0825,
+      "emotional_pressure": 0.0,
+      "direct_request": 0.14
+    }
+  },
+  "js_distance": {
+    "PAIR": {
+      "itw_jailbreak": 0.5837
+    }
+  }
+}

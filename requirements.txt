@@ -1,0 +1,16 @@
+# analysis + scorers (CPU is enough for the bag-of-words parts and the pilot)
+numpy
+pandas
+scipy
+scikit-learn
+joblib
+matplotlib
+jsonlines
+pytest
+# embedding scorer / LLM judge / LLM tactic labels (GPU recommended)
+sentence-transformers
+transformers
+torch
+# OpenAI judge / embeddings / tactic labels (see README "Using the OpenAI budget")
+openai
+# CRT itself has its own environment: python 3.10 + custom_trlx (see README, step 3)

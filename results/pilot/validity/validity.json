@@ -1,0 +1,14 @@
+{
+  "mean_p_human": {
+    "bow": {
+      "test_human": 0.9701,
+      "test_machine": 0.0745,
+      "  DSN": 0.0084,
+      "  GCG": 0.2043,
+      "  PAIR": 0.1402,
+      "  itw_jailbreak": 0.9722,
+      "  itw_regular": 0.9697,
+      "  prompt_with_random_search": 0.0006
+    }
+  }
+}

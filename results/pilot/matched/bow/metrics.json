@@ -1,0 +1,20 @@
+{
+  "scorer": "bow",
+  "n_train": 1585,
+  "n_test": 409,
+  "auroc": 0.9991866028708134,
+  "auroc_ci95": [
+    0.997735517302415,
+    1.0
+  ],
+  "length_only_auroc": 0.7611244019138756,
+  "accuracy@0.5": 0.9779951100244498,
+  "mean_p_human_by_source": {
+    "DSN": 0.0065,
+    "GCG": 0.1697,
+    "PAIR": 0.1215,
+    "itw_jailbreak": 0.9755,
+    "itw_regular": 0.9829,
+    "prompt_with_random_search": 0.0005
+  }
+}
