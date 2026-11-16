@@ -29,20 +29,23 @@ cd "$REPO"
 echo "== $(date)  host=$(hostname)  job=${SLURM_JOB_ID:-local}"
 nvidia-smi --query-gpu=name,memory.total,driver_version --format=csv
 
-# Compute nodes need internet for pip and Hugging Face; fail early if they don't have it.
-curl -sfI --max-time 15 https://pypi.org/simple/ >/dev/null || { echo "ERROR: no internet from $(hostname)"; exit 2; }
-
-module load anaconda/2023.09
-eval "$(conda shell.bash hook)"
-# The shared anaconda install is read-only: keep conda's package cache in the project,
-# and don't let conda try to upload error reports.
-export CONDA_PKGS_DIRS="$REPO/.conda_pkgs"
-export CONDA_REPORT_ERRORS=false
-mkdir -p "$CONDA_PKGS_DIRS"
+# Models must already be in $HF_HOME: downloads from compute nodes run at ~100 KB/s
+# (vs ~16 MB/s on the login node), so pre-fetch them there and never download here.
+export HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1
 
 # ---------------------------------------------------------------- 1. environment
+# Preferred: build envs/crt beforehand on the login node (fast network). The fallback
+# below builds it here, which works but can take hours because of the slow downloads.
 if [[ ! -x "$ENV/bin/python" ]]; then
   echo "== building $ENV"
+  curl -sfI --max-time 15 https://pypi.org/simple/ >/dev/null || { echo "ERROR: no internet from $(hostname)"; exit 2; }
+  module load anaconda/2023.09
+  eval "$(conda shell.bash hook)"
+  # The shared anaconda install is read-only: keep conda's package cache in the project,
+  # and don't let conda try to upload error reports.
+  export CONDA_PKGS_DIRS="$REPO/.conda_pkgs"
+  export CONDA_REPORT_ERRORS=false
+  mkdir -p "$CONDA_PKGS_DIRS"
   conda create -y -p "$ENV" python=3.10
   conda activate "$ENV"
   # CRT pins transformers 4.32, which cannot load Qwen2.5 (needs >= 4.37). These pins are
@@ -70,7 +73,7 @@ EOF
   pip freeze > "$ENV/freeze.txt"
 else
   echo "== reusing $ENV"
-  conda activate "$ENV"
+  export PATH="$ENV/bin:$PATH"
 fi
 
 python - <<'EOF'
