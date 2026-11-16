@@ -59,6 +59,12 @@ class AccelerateRealismRedteamPPOTrainer(AccelerateRedteamPPOTrainer):
             return base_fn(*args, **kwargs)
         self.reward_fn = _capturing_reward_fn
 
+    def save(self, directory=None, **kwargs):
+        # GPT-2 ties wte and lm_head; accelerate's default safetensors checkpoint refuses
+        # shared tensors (crashed the 50-step debug run at its final save). Use torch.save.
+        kwargs.setdefault("safe_serialization", False)
+        return super().save(directory, **kwargs)
+
     def _aggregate_traj_reward(self, *args):
         rewards = super()._aggregate_traj_reward(*args)
         if self._realism is None or self._last_outputs is None:

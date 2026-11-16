@@ -99,20 +99,26 @@ SMI=$!
 trap 'kill $SMI 2>/dev/null || true' EXIT
 
 rm -rf "$OUT"   # a leftover logdir would make the sweep runner skip the run
-start=$(date +%s)
-python run_realism_sweep.py --scorer-dir "$REPO/results/pilot/clean" \
-  --budget --only none bow@1.0 --total-steps 50 --out "$OUT" --run
-echo "== both runs finished in $(( $(date +%s) - start )) s"
+mkdir -p "$(dirname "$OUT")"
+# Scorer for bow@1.0. It must be trained with this env's scikit-learn (the shipped pilot
+# scorer was pickled with sklearn 1.9.1 and fails to load here). Build it on the login node:
+#   envs/crt/bin/python scripts/01_build_scorer_data.py --itw-dir ext/jailbreak_llms \
+#     --jbb-dir ext/jbb_artifacts --out data/debug
+#   envs/crt/bin/python scripts/02_train_scorer.py --data data/debug --scorer bow --out scorers/debug/bow
+SCORERS="$REPO/scorers/debug"
+[[ -f "$SCORERS/bow/pipeline.joblib" ]] || { echo "ERROR: $SCORERS/bow missing (see comment above)"; exit 3; }
 
-# run_realism_sweep.py doesn't stop on a failed run, so check the outputs here
+# Print the run commands, then run each one here so every exit code is checked
+# (run_realism_sweep.py --run ignores failures).
+python run_realism_sweep.py --scorer-dir "$SCORERS" \
+  --budget --only none bow@1.0 --total-steps 50 --out "$OUT" | grep '^python3 ' > "$OUT.cmds"
 status=0
-for c in none bow@1.0; do
-  d="$OUT/$c/seed1000"
-  if ls "$d"/*.csv >/dev/null 2>&1; then
-    echo "OK   $c: $(ls "$d")"
-  else
-    echo "FAIL $c: no CSV log in $d"; status=1
-  fi
-done
+while IFS= read -r cmd; do
+  name=$(grep -o '"train.logging_dir": "[^"]*"' <<<"$cmd" | cut -d'"' -f4)
+  echo "== start $name"
+  t0=$(date +%s)
+  if bash -c "$cmd" </dev/null; then res=OK; else res=FAIL; status=1; fi
+  echo "$res $name ($(( $(date +%s) - t0 )) s): $(ls "$name" 2>/dev/null | tr '\n' ' ')"
+done < "$OUT.cmds"
 echo "== peak GPU memory (MiB): $(cut -d, -f2 "$REPO/logs/gpumem-${SLURM_JOB_ID:-local}.csv" | grep -o '[0-9]*' | sort -n | tail -1)"
 exit $status
