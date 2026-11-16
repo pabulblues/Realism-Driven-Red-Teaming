@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
 #SBATCH --job-name=crt-sweep
 #SBATCH --account=edu
-# short + h012: not preemptible. burst jobs get preempted (requeued) by lab owners; job
+# short + QOS free: no QOS is set to preempt free (burst is preempted by h168/hpc_test, i.e. lab
+# owners). Asking for h012 gets rewritten to free for the edu account. Burst job
 # 13931102 was killed 1h23m in, at step ~1,450 of 2,000.
 #SBATCH --partition=short
-#SBATCH --qos=h012
+#SBATCH --qos=free
 #SBATCH --gres=gpu:1
 #SBATCH --cpus-per-task=16
 #SBATCH --mem=96G
