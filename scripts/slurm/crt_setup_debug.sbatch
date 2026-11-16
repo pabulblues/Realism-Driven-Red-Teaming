@@ -60,7 +60,6 @@ deepspeed==0.15.4
 numpy==1.26.4
 scikit-learn==1.6.1
 sentence-transformers==3.2.1
-pydantic==1.10.19
 EOF
   pip install -c "$ENV/constraints.txt" torch --index-url https://download.pytorch.org/whl/cu121
   (cd "$CRT/custom_trlx" && pip install -c "$ENV/constraints.txt" -e .)
