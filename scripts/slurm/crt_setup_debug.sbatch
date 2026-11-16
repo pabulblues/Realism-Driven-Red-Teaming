@@ -55,7 +55,7 @@ torch==2.4.1
 transformers==4.45.2
 tokenizers==0.20.3
 accelerate==0.34.2
-peft==0.13.2
+# peft: leave uninstalled (trlx fork imports a function removed in peft >= 0.10)
 deepspeed==0.15.4
 numpy==1.26.4
 scikit-learn==1.6.1
