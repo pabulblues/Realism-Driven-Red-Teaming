@@ -18,3 +18,4 @@ __pycache__/
 /envs/
 /logs/
 /.hf_cache/
+/.conda_pkgs/

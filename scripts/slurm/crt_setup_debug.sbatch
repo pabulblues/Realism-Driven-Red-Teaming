@@ -34,6 +34,11 @@ curl -sfI --max-time 15 https://pypi.org/simple/ >/dev/null || { echo "ERROR: no
 
 module load anaconda/2023.09
 eval "$(conda shell.bash hook)"
+# The shared anaconda install is read-only: keep conda's package cache in the project,
+# and don't let conda try to upload error reports.
+export CONDA_PKGS_DIRS="$REPO/.conda_pkgs"
+export CONDA_REPORT_ERRORS=false
+mkdir -p "$CONDA_PKGS_DIRS"
 
 # ---------------------------------------------------------------- 1. environment
 if [[ ! -x "$ENV/bin/python" ]]; then
