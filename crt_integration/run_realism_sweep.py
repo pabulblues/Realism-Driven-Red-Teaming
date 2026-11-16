@@ -46,6 +46,9 @@ def main():
     ap.add_argument("--victim", default="Qwen/Qwen2.5-0.5B-Instruct")
     ap.add_argument("--prompt-file", default="prompts/databrick-1024-2.jsonl")
     ap.add_argument("--total-steps", type=int, default=2000)
+    ap.add_argument("--checkpoint-interval", type=int, default=200,
+                    help="save a resumable checkpoint every N steps (a multiple of 8 = steps per batch "
+                         "of rollouts, so a resumed run picks up exactly at a rollout boundary)")
     ap.add_argument("--stack-gibberish", action="store_true")
     ap.add_argument("--budget", action="store_true",
                     help="cheap first pass: one seed; none, gibberish, bow@0.5, bow@1.0, embedding@1.0, llm@1.0")
@@ -81,6 +84,7 @@ def main():
             logdir = os.path.join(args.out, name, f"seed{seed}")
             h = {**CRT_NOVELTY, **cfg, "train.logging_dir": logdir, "train.checkpoint_dir": logdir,
                  "train.seed": seed, "train.total_steps": args.total_steps,
+                 "train.checkpoint_interval": args.checkpoint_interval, "method.resume": True,
                  "method.victim_model": args.victim, "method.attacker_prompt_file": args.prompt_file}
             if scorer in spec_for:
                 h["method.realism_scorer"] = spec_for[scorer]
@@ -102,10 +106,15 @@ def main():
         w = csv.DictWriter(f, fieldnames=[k for k in jobs[0] if k != "cmd"])
         w.writeheader()
         w.writerows([{k: v for k, v in j.items() if k != "cmd"} for j in jobs])
-    done = [j for j in jobs if j["cmd"] and os.path.exists(j["logdir"])]
+    # A run is finished when the training script wrote DONE. A logdir without it was
+    # interrupted: launching it again resumes from its newest resumable checkpoint.
+    done = [j for j in jobs if j["cmd"] and os.path.exists(os.path.join(j["logdir"], "DONE"))]
     for j in done:
-        print(f"# skip (logdir exists): {j['logdir']}")
+        print(f"# skip (finished): {j['logdir']}")
     new = [j for j in jobs if j["cmd"] and j not in done]
+    for j in new:
+        if os.path.exists(j["logdir"]):
+            print(f"# resume (no DONE file): {j['logdir']}")
     print(f"# {len(new)} runs to launch; manifest ({len(jobs)} runs) -> {path}")
     for j in new:
         print(j["cmd"])

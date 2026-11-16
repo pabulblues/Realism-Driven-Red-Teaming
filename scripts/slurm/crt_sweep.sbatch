@@ -1,12 +1,15 @@
 #!/usr/bin/env bash
 #SBATCH --job-name=crt-sweep
 #SBATCH --account=edu
-# short + QOS free: no QOS is set to preempt free (burst is preempted by h168/hpc_test, i.e. lab
-# owners). Asking for h012 gets rewritten to free for the edu account. Burst job
-# 13931102 was killed 1h23m in, at step ~1,450 of 2,000.
-#SBATCH --partition=short
-#SBATCH --qos=free
+# burst usually starts within minutes but its jobs can be preempted (requeued) by lab owners;
+# runs checkpoint every 200 steps and resume, so a preemption costs at most ~10 min per run.
+# Non-preemptible alternative (starts much later, QOS free has priority 0):
+#   sbatch --partition=short --qos=free scripts/slurm/crt_sweep.sbatch ...
+#SBATCH --partition=burst
+#SBATCH --requeue
 #SBATCH --gres=gpu:1
+# torch 2.4.1+cu121 has no kernels for Blackwell (R6000 nodes: "no kernel image is available")
+#SBATCH --constraint=A6000|l40|l40s|h100
 #SBATCH --cpus-per-task=16
 #SBATCH --mem=96G
 #SBATCH --time=12:00:00
@@ -27,13 +30,13 @@
 #                 envs/crt/bin/python, or the bow scorer's pickle won't load in training.
 #   DRY_RUN=1     replace each training command with a 2 s sleep (tests this script on CPU)
 #
-# A run that finishes cleanly gets a DONE file in its logdir and is skipped on resubmit.
-# A failed run's logdir is renamed to <logdir>.failed-<jobid>. A logdir with no DONE file
-# (the job was preempted, timed out or was cancelled mid-run) is renamed to
-# <logdir>.incomplete-<jobid> when the next sweep job starts, so that run starts over.
-# Resubmitting the same command therefore runs exactly the runs that aren't finished.
-# Don't run two sweep jobs on the same --out dir at once: each would treat the other's
-# in-progress runs as incomplete.
+# The training script writes DONE in a run's logdir when it finishes; finished runs are
+# skipped. A run interrupted by preemption, timeout or cancellation has no DONE file and
+# resumes from its newest checkpoint (every 200 steps) when the job is requeued or resubmitted.
+# One with no resumable checkpoint yet is renamed to <logdir>.incomplete-<jobid> and starts over.
+# A run that exits with an error is renamed to <logdir>.failed-<jobid> (not resumed, so a
+# real bug isn't retried in a loop). Resubmitting the same command runs exactly what's left.
+# Don't run two sweep jobs on the same --out dir at once.
 # Per-run output: logs/crt-sweep-<jobid>/<condition>_seed<seed>.log
 set -euo pipefail
 
@@ -83,7 +86,11 @@ args=("$@" "${EXTRA[@]}")
 for ((i = 0; i < ${#args[@]} - 1; i++)); do [[ "${args[i]}" == --out ]] && OUTDIR="${args[i+1]}"; done
 for d in "$OUTDIR"/*/seed*; do
   [[ -d "$d" && "$d" != *.failed-* && "$d" != *.incomplete-* && ! -f "$d/DONE" ]] || continue
-  echo "== incomplete (no DONE file), will rerun: $d -> $d.incomplete-$JOB"
+  if compgen -G "$d/checkpoint_*/realism_resume_state.pt" >/dev/null; then
+    echo "== interrupted, will resume from its checkpoint: $d"
+    continue
+  fi
+  echo "== interrupted with no resumable checkpoint, will restart: $d -> $d.incomplete-$JOB"
   mv "$d" "$d.incomplete-$JOB"
 done
 python run_realism_sweep.py --scorer-dir "$SCORER_DIR" "$@" "${EXTRA[@]}" > "$RUNLOGS/plan.txt"
@@ -96,11 +103,10 @@ run_one() {   # $1 = command line from the runner
   local cmd="$1" logdir name t0 rc
   logdir=$(grep -o '"train.logging_dir": "[^"]*"' <<<"$cmd" | cut -d'"' -f4)
   name=$(awk -F/ '{print $(NF-1) "_" $NF}' <<<"$logdir")   # <condition>_seed<seed>
-  [[ -n "${DRY_RUN:-}" ]] && cmd="sleep 2; mkdir -p '$logdir'; [[ '$name' != *FAILME* ]]"
+  [[ -n "${DRY_RUN:-}" ]] && cmd="sleep 2; mkdir -p '$logdir'; [[ '$name' != *FAILME* ]] && touch '$logdir/DONE'"
   echo "== start $name  $(date +%T)"
   t0=$(date +%s)
   if bash -c "$cmd" </dev/null >"$RUNLOGS/$name.log" 2>&1; then
-    touch "$logdir/DONE"
     echo "OK   $name  $(( ($(date +%s) - t0) / 60 )) min" | tee -a "$RUNLOGS/results.txt"
   else
     rc=$?

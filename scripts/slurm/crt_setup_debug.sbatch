@@ -3,6 +3,8 @@
 #SBATCH --account=edu
 #SBATCH --partition=burst
 #SBATCH --gres=gpu:1
+# torch 2.4.1+cu121 has no kernels for Blackwell (R6000 nodes: "no kernel image is available")
+#SBATCH --constraint=A6000|l40|l40s|h100
 #SBATCH --cpus-per-task=8
 #SBATCH --mem=64G
 #SBATCH --time=06:00:00

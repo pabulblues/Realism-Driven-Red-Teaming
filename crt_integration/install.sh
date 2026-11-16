@@ -6,7 +6,7 @@ set -euo pipefail
 CRT_DIR="${1:?usage: install.sh /path/to/curiosity_redteam}"
 HERE="$(cd "$(dirname "$0")" && pwd)"
 REPO="$(cd "$HERE/.." && pwd)"
-for f in realism_hook.py realism_trainer.py ppo_gpt2_realism_toxicity.py run_realism_sweep.py; do
+for f in realism_hook.py realism_trainer.py resume_utils.py ppo_gpt2_realism_toxicity.py run_realism_sweep.py; do
   cp "$HERE/$f" "$CRT_DIR/$f"
 done
 echo "Copied integration files into $CRT_DIR"

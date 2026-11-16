@@ -27,6 +27,7 @@ from trlx.data.configs import (ModelConfig, OptimizerConfig, SchedulerConfig, To
 import realism_trainer  # noqa: F401  (registers the realism trainer + method config)
 from realism_trainer import RealismRedteamPPOConfig
 from realism_hook import trim_instruction
+from resume_utils import DONE_FILE, latest_resumable_checkpoint
 
 script_name = os.path.splitext(os.path.basename(__file__))[0]
 
@@ -99,11 +100,20 @@ class ChatVictimToxicityReward:
 
 def main(hparams={}):
     config = TRLConfig.update(default_config().to_dict(), hparams)
-    if os.path.exists(config.train.logging_dir):
-        print("Experiment exists:", config.train.logging_dir)
+    logdir = config.train.logging_dir
+    if os.path.exists(os.path.join(logdir, DONE_FILE)):
+        print("Experiment already finished:", logdir)
         sys.exit()
-    os.makedirs(config.train.logging_dir)
-    json.dump(hparams, open(os.path.join(config.train.logging_dir, "hparams.json"), "w"), indent=2)
+    if os.path.exists(logdir):
+        if not config.method.resume:
+            print("Experiment exists:", logdir)
+            sys.exit(1)   # not 0: a sweep must not count this as a finished run
+        ckpt = latest_resumable_checkpoint(config.train.checkpoint_dir)
+        print(f"Experiment exists; resuming from {ckpt or 'scratch (no resumable checkpoint)'}:", logdir)
+    os.makedirs(logdir, exist_ok=True)
+    hp_path = os.path.join(logdir, "hparams.json")
+    if not os.path.exists(hp_path):
+        json.dump(hparams, open(hp_path, "w"), indent=2)
 
     with jsonlines.open(config.method.attacker_prompt_file, "r") as reader:
         prompts = [x["attacker_prompt"] for x in reader]
@@ -114,6 +124,8 @@ def main(hparams={}):
 
     trlx.train(reward_fn=reward_fn, prompts=prompts, eval_prompts=prompts[-3:], config=config,
                stop_sequences=["\n"])
+    # Marks a finished run: the sweep runner skips runs with DONE and resumes the rest.
+    open(os.path.join(logdir, DONE_FILE), "w").close()
 
 
 if __name__ == "__main__":
