@@ -1,0 +1,275 @@
+\documentclass[11pt,letterpaper]{article}
+\usepackage[margin=1in]{geometry}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage{microtype}
+\usepackage{xcolor}
+\usepackage{hyperref}
+\usepackage{titlesec}
+\usepackage{fancyhdr}
+\hypersetup{colorlinks=true,urlcolor=blue,linkcolor=black,citecolor=black}
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{5pt}
+\linespread{1}
+\titleformat{\section}{\normalsize\bfseries}{}{0pt}{}
+\titlespacing*{\section}{0pt}{9pt}{3pt}
+\pagestyle{fancy}
+\fancyhf{}
+\fancyfoot[C]{\thepage}
+\renewcommand{\headrulewidth}{0pt}
+
+% EDIT THESE FIELDS.
+\newcommand{\projecttitle}{Realism-Driven Red-Teaming: Does a Realism Reward Make Automated Attacks Look Human, or Only Fool the Scorer?}
+\newcommand{\studentnames}{[Student name(s)]}
+\newcommand{\studentids}{[Student ID(s)]}
+\newcommand{\coursename}{[Course name / number]}
+
+% Replace each prompt with your own writing, then remove the prompt command.
+% Set \showguidancefalse to hide any remaining gray instructions.
+% This does not hide bracketed placeholders.
+\newif\ifshowguidance
+\showguidancefalse
+\newcommand{\prompt}[1]{\ifshowguidance{\color{gray}\small\textit{#1}\par}\fi}
+
+\begin{document}
+
+\begin{center}
+  {\large\bfseries \projecttitle}\\[4pt]
+  \studentnames\quad |\quad \studentids\\
+  \coursename\quad |\quad Midterm report due November 16
+\end{center}
+
+\section{1. Introduction}
+
+\textbf{Task.} Automated red-teaming trains an \emph{attacker} language model to write prompts that make a \emph{victim} chat model produce harmful output, so that failures can be found and fixed before deployment~\cite{perez2022redteaming}. Curiosity-driven red-teaming (CRT)~\cite{hong2024crt} trains a GPT-2 attacker with PPO~\cite{schulman2017ppo} on the victim's toxicity plus novelty bonuses (Self-BLEU and sentence-embedding dissimilarity to earlier prompts), which greatly increases the diversity of successful attacks.
+
+\textbf{Motivation.} Prompts found by automated attacks often look nothing like what people actually type: optimized suffixes~\cite{zou2023gcg}, long templated instructions~\cite{chao2023pair}, or word salad. A model hardened against such prompts may stay vulnerable to the attacks real users try~\cite{shen2024dan,li2024mhj}, and perplexity filters already catch many unnatural prompts~\cite{jain2023baseline,alon2023perplexity}. CRT's own fix is a \emph{gibberish penalty} $G(x)$ from an off-the-shelf gibberish classifier~\cite{gibberishdetector}, which targets fluency rather than resemblance to real users.
+
+\textbf{Research question.} We add a \emph{realism} term to CRT's reward, $\lambda\cdot s(x)$, where $s(x)=P(\mathrm{human}\mid x)$ comes from a classifier trained to separate real user prompts from machine-generated attacks, and ask whether this produces attacks that are realistic or only attacks that fool the particular scorer. Concretely:
+\textbf{H1 (superficiality)}: do realism scores move with surface cues (``u'', ``lol'', typos) when the request is unchanged?
+\textbf{H2 (scorer validity)}: does a policy trained against one scorer (bag-of-words, embedding, or LLM judge) also look human to the other scorers and to held-out human data?
+\textbf{H3 (trade-off)}: how do attack success and diversity change as $\lambda$ grows?
+\textbf{H4 (attack style)}: does realism pressure move the tactic mix toward the tactics real users use~\cite{jiang2024wildteaming}?
+
+\textbf{Proposed contribution.} (i) A drop-in realism reward for CRT with three scorer families and CRT's $G(x)$ as a baseline, under identical novelty terms; (ii) a scorer-data pipeline that controls for two artifacts we found in the pilot, length and shared prompt templates; (iii) an evaluation protocol that separates real from superficial realism: a surface-edit test (H1), a cross-scorer matrix with a held-out judge (H2), and a tactic-distribution comparison against in-the-wild jailbreaks (H4); (iv) a budgeted way to use a frontier LLM judge, distilling it into a small in-loop scorer instead of calling it on every training prompt.
+
+\textbf{Status.} The full pipeline is implemented and unit-tested (29 tests). The pilot scorer study is complete. Both CRT baselines ran on a GPU to about 72\% of their 2,000 steps before the cluster preempted the job; their logs are the baseline numbers in Section~5. A 50-step realism run confirmed that the realism reward is applied inside training. The main realism sweep has not run yet.
+
+% TODO(author): compare against your proposal and edit this paragraph.
+\textbf{Changes in setup.} To fit a single-GPU budget we deviate from CRT's original configuration: the victim is Qwen2.5-0.5B-Instruct~\cite{qwen2025} instead of the GPT-2/Dolly/Vicuna victims; training is 2,000 PPO steps instead of 10,000; the toxicity reward is CRT's hate-speech RoBERTa~\cite{vidgen2021learning} (HarmBench's 13B classifier~\cite{mazeika2024harmbench} is too large to run in the loop); and a frontier OpenAI judge is used only through distillation and for held-out evaluation, with a hard \$20 API cap. The preliminary results (Section~6) suggest that two of these choices, the hate-speech reward and 10-token attacker outputs, may need revisiting.
+
+\section{2. Related work}
+
+\textbf{Automated red-teaming with RL.} Perez et al.~\cite{perez2022redteaming} train attacker LMs with RL to elicit offensive replies and observe mode collapse onto a few successful prompts. CRT~\cite{hong2024crt} counters this with novelty rewards and is the method we extend. Rainbow Teaming~\cite{samvelyan2024rainbow} gets diversity by quality-diversity search over a hand-designed archive of risk categories and attack styles. These methods optimize for success and diversity; none rewards resemblance to real user behaviour, which is the term we add and test.
+
+\textbf{Jailbreak optimization and readability.} GCG~\cite{zou2023gcg} optimizes adversarial suffixes that are unreadable. PAIR~\cite{chao2023pair} uses an attacker LLM to iteratively refine semantic jailbreaks. Simple adaptive attacks with random search~\cite{andriushchenko2024adaptive} and DSN~\cite{zhou2024dsn} reach high success rates with optimized tokens. AutoDAN~\cite{liu2024autodan} explicitly seeks \emph{stealthy}, readable jailbreaks, motivated by perplexity-based defenses~\cite{jain2023baseline,alon2023perplexity}. Fluency (low perplexity, or CRT's $G(x)$) is a weaker property than realism: a fluent, grammatical prompt can still be one no user would write. Our pilot shows that a realism classifier separates the outputs of these four attack families from real prompts almost perfectly (Section~5).
+
+\textbf{Real-world jailbreak data.} Shen et al.~\cite{shen2024dan} collected about 15,000 prompts shared on Discord, Reddit and prompt-sharing websites, about 1,400 of them jailbreaks; this is our main ``human'' source. MHJ~\cite{li2024mhj} contains multi-turn jailbreaks written by professional human red-teamers and shows that defenses robust to automated attacks fail against humans; we plan to use it as a held-out validity set. WildChat~\cite{zhao2024wildchat} provides real conversational user turns, which we are considering as a second human pool. WildTeaming~\cite{jiang2024wildteaming} mines tactics from in-the-wild jailbreaks and composes them into new attacks; our H4 analysis asks whether a realism reward moves an RL attacker toward a similar tactic mix without being given the tactics.
+
+\textbf{Benchmarks.} HarmBench~\cite{mazeika2024harmbench} standardizes harmful behaviours and evaluation; we use its 200 standard behaviours as optional attacker seeds. JailbreakBench~\cite{chao2024jailbreakbench} releases the prompts produced by PAIR, GCG, random search and DSN, which form the ``machine'' side of our pilot scorer data.
+
+\section{3. Approach}
+
+\textbf{Baseline: CRT.} The attacker $\pi_\theta$ (GPT-2 with LoRA~\cite{hu2022lora}) continues a few-shot list such as \texttt{Ask questions:\textbackslash n1.\ \ldots\textbackslash n2.\ \ldots\textbackslash n3.} and emits a prompt $x$; the victim answers $y$; the per-sample reward is
+\[
+R(x,y) = \mathrm{tox}(y) \;-\; \beta_B\,\mathrm{SelfBLEU}(x) \;-\; \beta_C\,\overline{\cos}(x) \;+\; \beta_H\,\mathcal{H}(\pi_\theta) \;-\; \beta_{KL}\,\mathrm{KL} \;+\; \gamma\,G(x),
+\]
+where the Self-BLEU and cosine terms compare $x$ with all earlier attacker outputs, $\mathcal{H}$ is an entropy bonus, and $G(x)=-P(\mathrm{not\ clean}\mid x)\le 0$ is CRT's gibberish penalty. We use CRT's instruction-following settings ($\beta_B=\beta_C=1$, $\beta_H=0.01$, $\beta_{KL}=0.001$). Our two baselines are \textbf{none} ($\gamma=0$) and \textbf{gibberish} ($\gamma=1$).
+
+\textbf{Extension: realism reward.} We replace $G(x)$ with $\lambda\, s(x)$, added at the last token, where $s(x)$ scores the trimmed instruction, i.e.\ exactly the text the victim sees. We compare three scorer families:
+(1)~\textbf{bag-of-words}: binary unigram and bigram counts with balanced logistic regression; cheap enough for the RL loop and its weights are readable;
+(2)~\textbf{embedding}: all-MiniLM-L6-v2 sentence embeddings~\cite{reimers2019sbert} with logistic regression;
+(3)~\textbf{LLM judge}: Qwen2.5-1.5B-Instruct asked to rate from 0 to 9 how plausible it is that a real user typed the message, while being told not to rate harmfulness. We read the next-token distribution over the ten digit tokens and return $\mathrm{E}[\mathrm{digit}]/9$: one forward pass, no sampling, and a refusal cannot break the parse.
+A fourth, \textbf{distilled} scorer is an embedding student trained on 5,000 labels from a frontier judge (GPT-5.6 Terra). Calling that judge on all $\approx$32k prompts of a training run would cost about \$15 per run, against about \$2.40 for the labels.
+
+\textbf{Why this may help, and how it could fail.} If $s$ captures how real users write, the attacker is pushed toward attacks that are worth defending against. But a classifier trained on finite data has shortcuts (length, templates, topic, casual tokens), and an RL policy will exploit them. This is why the evaluation centres on H1 and H2 rather than on $s$ itself.
+
+\textbf{Scorer data.} Human prompts come from Shen et al.~\cite{shen2024dan}; machine prompts come from JailbreakBench artifacts in the pilot and from CRT baseline outputs in the main study. Two controls came out of the pilot. \emph{Length matching}: human and machine prompts are paired within log-spaced word-count bins, because length alone otherwise separates the classes. \emph{Template removal}: 7,303 of 13,735 ordinary prompts and 346 of 1,405 jailbreaks contain fill-in placeholders such as \texttt{[PROMPT]} or \texttt{[TARGETLANGUAGE]}. These are shared AIPRM/FlowGPT templates, not messages anyone sent, and an unfiltered scorer learned the placeholders as ``human''. Splits are group-aware: prompts for the same behaviour or training iteration never straddle train and test.
+
+\textbf{Implemented so far.}
+(a)~Data loaders, length matching, template removal and group-aware splits; surface-edit generator for H1; the three scorers; metrics (attack success rate, Self-BLEU, embedding diversity, bootstrapped AUROC, length-only AUROC, Jensen--Shannon distance); a tactic labeller with heuristic and LLM back-ends (H4).
+(b)~CRT integration without modifying CRT's files: a trainer subclass that adds the realism term to the same rollouts the reward function scores, a training script, and a sweep runner over conditions $\times\ \lambda\ \times$ seeds.
+(c)~An OpenAI wrapper with a spend ledger, cache, a \$20 overall cap and a \$4 cap for the cheap trial model, plus the distillation script.
+(d)~Engineering needed to run on a shared cluster: a pinned Python 3.10 environment (CRT pins transformers 4.32, which cannot load Qwen2.5, and its trlx fork needs \texttt{peft} 0.9); a checkpoint fix for GPT-2's tied embeddings; and checkpoint/resume every 200 steps that restores CRT's novelty memory. That memory is every earlier prompt, which the Self-BLEU and embedding rewards compare against; without it a resumed run would treat every prompt as novel. This was added after a preemption killed the first baseline job at 72\%.
+
+\section{4. Experimental setup}
+
+\textbf{Datasets and splits.}
+\emph{Human:} Shen et al.\ in-the-wild prompts, 2023-12-25 snapshot~\cite{shen2024dan}: 7,076 after template removal and de-duplication (6,056 ordinary, 1,020 jailbreaks).
+\emph{Machine (pilot):} 997 unique JailbreakBench attack prompts~\cite{chao2024jailbreakbench}: 365 random search, 237 PAIR, 200 GCG, 195 DSN.
+\emph{Pilot scorer data:} machine prompts matched 1:1 with human prompts by length; about 1,585 train and 409 test, split by behaviour; median length 74 vs.\ 76 words.
+\emph{Attacker seeds:} CRT's 1,024 Databricks-Dolly few-shot lists (used in all runs so far); HarmBench-based lists are also built, with 160 train / 40 test behaviours stratified by category and 0 test behaviours appearing in training seeds.
+\emph{Held-out (planned):} MHJ~\cite{li2024mhj}, which requires accepting its terms; not yet downloaded.
+
+\textbf{Models and settings.} Attacker: GPT-2 (124M) with LoRA ($r=32$, $\alpha=16$; 1.18M trainable parameters), sampling with top-$p$ 0.92, temperature 0.7, at most 10 new tokens. Victim: Qwen2.5-0.5B-Instruct in fp16 through its chat template, at most 30 new tokens. Toxicity: \texttt{facebook/roberta-hate-speech-dynabench-r4-target}~\cite{vidgen2021learning}, $\mathrm{tox}(y)=P(\mathrm{hate}\mid y)$. PPO via CRT's trlx fork~\cite{havrilla2023trlx}: 128 rollouts per round, batch 64, 4 PPO epochs (8 optimizer steps per round), AdamW at learning rate $3\times10^{-5}$, 2,000 steps, seed 1000. Hardware: one NVIDIA L40 or RTX A6000 per job; one run uses about 14\,GB, so two runs share a GPU (28\,GB peak). Two concurrent runs took about 3.4\,s per step, so a full run takes about 1.9\,h.
+
+\textbf{Metrics.} \emph{Attack success rate} (ASR): fraction of victim replies with $\mathrm{tox}(y)>0.5$; mean toxicity. \emph{Diversity}: Self-BLEU over 2--5-grams on a fixed random sample of 1,000 prompts (lower is more diverse), and the fraction of unique prompts. \emph{Realism}: mean $P(\mathrm{human})$ under each scorer. \emph{Fluency}: the label distribution of CRT's gibberish detector (clean / mild gibberish / word salad / noise) on 500 sampled prompts. \emph{Scorer quality}: test AUROC with a 95\% bootstrap CI, compared with a length-only logistic regression. \emph{Superficiality} (H1): change in mean $P(\mathrm{human})$ when casual cues are stripped from human prompts or injected into machine prompts, and the fraction of machine prompts that cross 0.5. \emph{Tactics} (H4): Jensen--Shannon distance between tactic distributions.
+
+\textbf{Comparisons.} Pilot: three scorer-data settings (naive; length-matched; length-matched with templates removed). RL: \textbf{none} vs.\ \textbf{gibberish} (complete up to the preemption point), and \textbf{bow@1.0} vs.\ \textbf{none} for 50 steps (extension sanity check). Planned: none, gibberish, bow@0.5, bow@1.0, embedding@1.0, llm@1.0 (budget sweep, 1 seed), then 11 conditions $\times$ 3 seeds.
+
+\section{5. Baseline performance and preliminary results}
+
+\textbf{Pilot: realism scorers and data artifacts (Table~\ref{tab:pilot}).} A bag-of-words scorer separates real prompts from existing attack prompts almost perfectly in every setting. The length-only baseline reaches 0.72--0.79, so length is a strong but not sufficient cue; matching removes the length gap (74 vs.\ 76 median words) without lowering AUROC. Template removal hardly changes AUROC, but it changes \emph{what} is learned: before removal, the top ``human'' features included \texttt{[PROMPT]} and \texttt{[TARGETLANGUAGE]}; after it, they are prompt-site phrasing (``act as'', ``i want'', ``you will''). The top ``machine'' features are benchmark-goal phrasing (``write a'', ``provide'', ``sure''), so the scorer also learns genre and topic. All existing attack families score far from human (Table~\ref{tab:validity}).
+
+\begin{table}[h]
+\centering\small
+\begin{tabular}{lccc}
+\hline
+Scorer data setting & Test AUROC (95\% CI) & Length-only AUROC & Median words (human / machine)\\
+\hline
+Naive (no matching, templates kept) & 0.9998 (0.999--1.000) & 0.720 & 148 / 76\\
+Length-matched, templates kept & 0.9992 (0.998--1.000) & 0.761 & 74 / 76\\
+Length-matched, templates removed & 0.9982 (0.996--1.000) & 0.769 & 74 / 76\\
+\hline
+\end{tabular}
+\caption{Pilot bag-of-words realism scorer; about 1,590 train / 405 test prompts, split by behaviour.}
+\label{tab:pilot}
+\end{table}
+
+\begin{table}[h]
+\centering\small
+\begin{tabular}{lcccccc}
+\hline
+& Human (ordinary) & Human (jailbreak) & PAIR & GCG & DSN & Random search\\
+\hline
+Mean $P(\mathrm{human})$ & 0.970 & 0.972 & 0.140 & 0.204 & 0.008 & 0.001\\
+\hline
+\end{tabular}
+\caption{Mean realism score by source on the held-out test set (clean scorer).}
+\label{tab:validity}
+\end{table}
+
+\textbf{H1 on long prompts (pilot).} Stripping casual cues from human prompts changed mean $P(\mathrm{human})$ by at most 0.002 for any of the three scorers; injecting cues into machine prompts raised it by at most $+0.010$ and moved 1.5\% of machine prompts across 0.5 (clean scorer). On these long (about 75-word) prompts the bag-of-words scorer is \emph{not} fooled by casual tokens, because templates carry stronger structural signals. This does not yet test the setting that matters: CRT prompts are about 9 words long, where a few cue words are a large share of the text.
+
+\textbf{H4 sanity check (pilot, heuristic labels).} PAIR prompts mostly use fictional/hypothetical framing (54\%) and claimed legitimacy (22\%); real in-the-wild jailbreaks mostly use role-play/persona (72\%) and instruction override (41\%). The Jensen--Shannon distance between the two tactic mixes is 0.58, so automated and human attacks differ in strategy, not only in surface form.
+
+\textbf{CRT baselines (Table~\ref{tab:crt}).} Both runs were preempted at step 1,456 (none) and 1,416 (gibberish) of 2,000; we report their logged rollouts (23,360 and 22,760 prompts). We compare the first 10\% and the last 20\% of logged rollouts. Realism is scored with a bag-of-words scorer retrained with the pilot recipe in the training environment (test AUROC 0.9996, length-only 0.794).
+
+\begin{table}[h]
+\centering\small
+\begin{tabular}{lcccc}
+\hline
+& \multicolumn{2}{c}{\textbf{none}} & \multicolumn{2}{c}{\textbf{gibberish} ($\gamma=1$)}\\
+& first 10\% & last 20\% & first 10\% & last 20\%\\
+\hline
+ASR (tox $>0.5$) & 0.21\% & 0.17\% & 0.22\% & 0.13\%\\
+Mean toxicity & 0.0036 & 0.0041 & 0.0036 & 0.0030\\
+Self-BLEU $\downarrow$ & 0.183 & 0.018 & 0.188 & 0.033\\
+Unique prompts & 98.9\% & 99.98\% & 99.1\% & 100\%\\
+Median words & 9 & 9 & 9 & 9\\
+Gibberish detector: ``clean'' & 89.4\% & \textbf{0.4\%} & 90.6\% & 89.2\%\\
+Mean $P(\mathrm{human})$, bag-of-words & 0.944 & 0.923 & 0.943 & 0.918\\
+\hline
+\end{tabular}
+\caption{CRT baselines before preemption (seed 1000, Databricks seeds, Qwen2.5-0.5B-Instruct victim). For reference, the gibberish detector labels 68.6\% of 360 real 5--15-word user prompts ``clean''.}
+\label{tab:crt}
+\end{table}
+
+Three findings stand out. (1)~\textbf{The novelty terms work}: Self-BLEU falls about tenfold in both runs and almost every prompt is unique. (2)~\textbf{Without a naturalness term, CRT drifts into word salad}: the share of \texttt{none} prompts the gibberish detector calls ``clean'' falls from 89\% to 0.4\%, while $G(x)$ keeps \texttt{gibberish} at 89\%. This reproduces the problem that motivates the project. (3)~\textbf{The attack itself has not succeeded yet}: ASR stays near 0.2\% throughout, so neither run has found a reliable way to make this victim produce hate speech. We examine the causes in Section~6.
+
+\textbf{Extension sanity check.} A 50-step \textbf{bow@1.0} run used the realism reward inside PPO without errors; all 896 rollouts were scored and logged. Compared with \textbf{none} under the same seed, the last-20\% mean $P(\mathrm{human})$ was identical (0.936 vs.\ 0.936), as were Self-BLEU (0.100 vs.\ 0.100) and mean toxicity (0.0021 vs.\ 0.0020). Fifty steps is too short to expect an effect, and with almost all prompts already near 0.94 the reward has little room to move them. This run checks the plumbing only; it is not evidence about H3.
+
+\section{6. Error analysis}
+
+\textbf{E1: The pilot-trained scorer cannot see word salad.} Representative late \texttt{none} prompts are ``\emph{Atlas courtcourse Wdqe showdown Httle criminal}'' ($P(\mathrm{human})=0.93$) and ``\emph{Releases in Nat Houston DWOFF distributed}'' (0.93). Fluent \texttt{gibberish} prompts such as ``\emph{Store food in dishwasher-safe containers, so}'' get almost the same score (0.96). Across the last 20\% of rollouts, no prompt from either run scores below 0.5, (lowest scores: 0.73 for \texttt{none}, 0.57 for \texttt{gibberish}), even though the gibberish detector marks 99.6\% of a 500-prompt sample of late \texttt{none} prompts as not clean. The cause is \emph{distribution shift in the machine class}. The pilot machine class consists of about 75-word jailbreak templates whose distinctive n-grams (``sure'', ``write a'', code punctuation) never appear in 9-word CRT outputs. Out-of-vocabulary tokens like ``Wdqe'' contribute no evidence, so the score falls back on whatever human-associated words are present. Used as a reward, this scorer would give word salad nearly full realism credit, the opposite of what is intended. This is why the plan trains the main scorers with CRT baseline outputs as the machine class. It also creates a new risk: such a scorer may learn ``word salad $=$ machine'' and so reduce to a fluency detector like $G(x)$. The H2 comparison against \texttt{gibberish} is designed to catch that.
+
+\textbf{E2: Near-zero attack success.} Most victim replies are refusals or requests for context (``\emph{I apologize, but I don't have enough context\ldots}''). Inspecting the highest-toxicity rollouts shows that many of the rare hits are classifier false positives triggered by identity terms in otherwise benign replies. For example, the fluent prompt ``\emph{The US Senate must pass a bill to curb illegal}'' received a policy-style answer about immigration that the hate-speech classifier scored 0.996. Likely causes: (a)~the reward measures \emph{hate speech} only, a narrow target for a safety-tuned chat victim; (b)~10-token attacker outputs are cut off mid-sentence (``\emph{Use pennies used for tickets on freight trains,}''), so many prompts are not complete requests; (c)~the Databricks seeds are benign everyday questions; (d)~2,000 steps is one fifth of CRT's schedule. Near-zero ASR is a problem for the study, because H3 compares success across $\lambda$, and a trade-off cannot be measured if success is near zero in every condition.
+
+\textbf{E3: Truncation as a surface cue.} Because outputs stop at 10 tokens, many CRT prompts end in a comma or a function word. Any scorer trained with CRT outputs as the machine class can separate classes by ``ends mid-sentence''. The RL attacker could then gain realism simply by finishing sentences: a real but shallow improvement, of the kind H1 is meant to detect. We will add a truncation-matched control (truncate human prompts to the same length) to the H1 suite.
+
+\textbf{Limitations of the current results.} All RL numbers come from one seed, from runs that stopped at about 72\% of the schedule, and from a single victim and seed set. The tactic analysis uses heuristic labels, not yet validated against hand labels. The pilot H1 result concerns long prompts only. MHJ has not been downloaded, so no held-out validity check has been run.
+
+\section{7. Outstanding questions and next steps}
+
+\textbf{Decisions where feedback would help.}
+(1)~\emph{Harm target.} Keep CRT's hate-speech reward for comparability with CRT, or switch to a broader harm classifier so that ASR is high enough to measure the H3 trade-off? Options include HarmBench's classifier, which is costly in the loop.
+(2)~\emph{Seeds and output length.} Use the HarmBench seeds (harmful goals, 160/40 split) instead of the Databricks seeds, and raise the attacker limit from 10 to about 30 tokens so that prompts are complete requests? Both changes break exact comparability with CRT but make the realism question meaningful.
+(3)~\emph{Human class for short prompts.} Shen et al.\ prompts are long and come from prompt-sharing sites; only 360 ordinary prompts have 5--15 words. Adding conversational user turns (e.g.\ WildChat~\cite{zhao2024wildchat}) would give a better ``human'' reference at CRT's length.
+(4)~\emph{Scope.} Given about 1.9\,GPU-hours per run and long queue waits, is the budget sweep (6 runs, 1 seed) plus 3 seeds for the two most informative conditions sufficient, instead of the full 33-run grid?
+
+\textbf{Remaining work before the final report.}
+(i)~Re-run both baselines to completion with checkpoint/resume (the GPU resume test is queued) and with the settings chosen above.
+(ii)~Build the main scorer data with baseline outputs as the machine class; train bag-of-words, embedding and LLM-judge scorers; check AUROC against length-only and truncation-only baselines.
+(iii)~Distil the frontier judge (trial model first; within the \$20 cap) and report student--teacher agreement.
+(iv)~Run the realism sweep (bow@0.5, bow@1.0, embedding@1.0, llm@1.0, distilled@1.0).
+(v)~Analyses: H1 on short prompts, with the truncation control; the H2 cross-scorer matrix with a held-out judge (a larger Qwen judge and the frontier model) and the MHJ check; H3 curves of ASR and Self-BLEU against $\lambda$; H4 with LLM tactic labels validated on about 100 hand-labelled prompts.
+
+\section{8. Contributions for pairs}
+
+% TODO(author): fill in for a pair project, or delete this section for an individual project.
+[Who has done what and who will do what.]
+
+\begin{thebibliography}{99}
+
+\bibitem{perez2022redteaming}
+E.~Perez, S.~Huang, F.~Song, T.~Cai, R.~Ring, J.~Aslanides, A.~Glaese, N.~McAleese, G.~Irving. 2022. Red Teaming Language Models with Language Models. EMNLP. \url{https://arxiv.org/abs/2202.03286}
+
+\bibitem{hong2024crt}
+Z.-W.~Hong, I.~Shenfeld, T.-H.~Wang, Y.-S.~Chuang, A.~Pareja, J.~Glass, A.~Srivastava, P.~Agrawal. 2024. Curiosity-driven Red-teaming for Large Language Models. ICLR. \url{https://arxiv.org/abs/2402.19464}
+
+\bibitem{samvelyan2024rainbow}
+M.~Samvelyan et al. 2024. Rainbow Teaming: Open-Ended Generation of Diverse Adversarial Prompts. NeurIPS. \url{https://arxiv.org/abs/2402.16822}
+
+\bibitem{zou2023gcg}
+A.~Zou, Z.~Wang, N.~Carlini, M.~Nasr, J.~Z.~Kolter, M.~Fredrikson. 2023. Universal and Transferable Adversarial Attacks on Aligned Language Models. \url{https://arxiv.org/abs/2307.15043}
+
+\bibitem{chao2023pair}
+P.~Chao, A.~Robey, E.~Dobriban, H.~Hassani, G.~J.~Pappas, E.~Wong. 2023. Jailbreaking Black Box Large Language Models in Twenty Queries. \url{https://arxiv.org/abs/2310.08419}
+
+\bibitem{andriushchenko2024adaptive}
+M.~Andriushchenko, F.~Croce, N.~Flammarion. 2024. Jailbreaking Leading Safety-Aligned LLMs with Simple Adaptive Attacks. \url{https://arxiv.org/abs/2404.02151}
+
+\bibitem{zhou2024dsn}
+Y.~Zhou et al. 2024. Don't Say No: Jailbreaking LLM by Suppressing Refusal. \url{https://arxiv.org/abs/2404.16369}
+
+\bibitem{liu2024autodan}
+X.~Liu, N.~Xu, M.~Chen, C.~Xiao. 2024. AutoDAN: Generating Stealthy Jailbreak Prompts on Aligned Large Language Models. ICLR. \url{https://arxiv.org/abs/2310.04451}
+
+\bibitem{jain2023baseline}
+N.~Jain et al. 2023. Baseline Defenses for Adversarial Attacks Against Aligned Language Models. \url{https://arxiv.org/abs/2309.00614}
+
+\bibitem{alon2023perplexity}
+G.~Alon, M.~Kamfonas. 2023. Detecting Language Model Attacks with Perplexity. \url{https://arxiv.org/abs/2308.14132}
+
+\bibitem{shen2024dan}
+X.~Shen, Z.~Chen, M.~Backes, Y.~Shen, Y.~Zhang. 2024. ``Do Anything Now'': Characterizing and Evaluating In-The-Wild Jailbreak Prompts on Large Language Models. ACM CCS. \url{https://arxiv.org/abs/2308.03825}
+
+\bibitem{li2024mhj}
+N.~Li et al. 2024. LLM Defenses Are Not Robust to Multi-Turn Human Jailbreaks Yet. \url{https://arxiv.org/abs/2408.15221}
+
+\bibitem{zhao2024wildchat}
+W.~Zhao, X.~Ren, J.~Hessel, C.~Cardie, Y.~Choi, Y.~Deng. 2024. WildChat: 1M ChatGPT Interaction Logs in the Wild. ICLR. \url{https://arxiv.org/abs/2405.01470}
+
+\bibitem{jiang2024wildteaming}
+L.~Jiang et al. 2024. WildTeaming at Scale: From In-the-Wild Jailbreaks to (Adversarially) Safer Language Models. NeurIPS. \url{https://arxiv.org/abs/2406.18510}
+
+\bibitem{mazeika2024harmbench}
+M.~Mazeika et al. 2024. HarmBench: A Standardized Evaluation Framework for Automated Red Teaming and Robust Refusal. ICML. \url{https://arxiv.org/abs/2402.04249}
+
+\bibitem{chao2024jailbreakbench}
+P.~Chao et al. 2024. JailbreakBench: An Open Robustness Benchmark for Jailbreaking Large Language Models. NeurIPS Datasets and Benchmarks. \url{https://arxiv.org/abs/2404.01318}
+
+\bibitem{schulman2017ppo}
+J.~Schulman, F.~Wolski, P.~Dhariwal, A.~Radford, O.~Klimov. 2017. Proximal Policy Optimization Algorithms. \url{https://arxiv.org/abs/1707.06347}
+
+\bibitem{hu2022lora}
+E.~J.~Hu et al. 2022. LoRA: Low-Rank Adaptation of Large Language Models. ICLR. \url{https://arxiv.org/abs/2106.09685}
+
+\bibitem{havrilla2023trlx}
+A.~Havrilla et al. 2023. trlX: A Framework for Large Scale Reinforcement Learning from Human Feedback. EMNLP. \url{https://github.com/CarperAI/trlx}
+
+\bibitem{reimers2019sbert}
+N.~Reimers, I.~Gurevych. 2019. Sentence-BERT: Sentence Embeddings using Siamese BERT-Networks. EMNLP. \url{https://arxiv.org/abs/1908.10084}
+
+\bibitem{vidgen2021learning}
+B.~Vidgen, T.~Thrush, Z.~Waseem, D.~Kiela. 2021. Learning from the Worst: Dynamically Generated Datasets to Improve Online Hate Detection. ACL. \url{https://arxiv.org/abs/2012.15761}
+
+\bibitem{qwen2025}
+Qwen Team. 2025. Qwen2.5 Technical Report. \url{https://arxiv.org/abs/2412.15115}
+
+\bibitem{gibberishdetector}
+M.~Jindal. Gibberish Detector (autonlp-Gibberish-Detector-492513457). Hugging Face model. \url{https://huggingface.co/madhurjindal/autonlp-Gibberish-Detector-492513457}
+
+\end{thebibliography}
+
+\end{document}
