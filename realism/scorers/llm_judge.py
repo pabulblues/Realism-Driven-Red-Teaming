@@ -89,7 +89,12 @@ class LLMJudgeScorer(RealismScorer):
         prompts = [self._tok.apply_chat_template(m, tokenize=False, add_generation_prompt=True) for m in batch]
         enc = self._tok(prompts, return_tensors="pt", padding=True).to(self.device)
         with torch.no_grad():
-            logits = self._model(**enc).logits[:, -1, :]          # left-padded: last position = answer slot
+            # Only the last position is needed (left-padded: it is the answer slot). Running the base model
+            # and the LM head on that one position avoids a (batch x seq x vocab) logits tensor, which for
+            # long prompts and a 150k vocabulary is tens of GB. Same numbers as model(**enc).logits[:, -1].
+            base = getattr(self._model, self._model.base_model_prefix)
+            hidden = base(**enc).last_hidden_state[:, -1, :]
+            logits = self._model.get_output_embeddings()(hidden)
         return torch.softmax(logits[:, self._digit_ids].float(), dim=-1).cpu().numpy()
 
     # -- OpenAI-compatible backend ------------------------------------------- #
