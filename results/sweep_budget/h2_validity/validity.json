@@ -1,0 +1,90 @@
+{
+  "mean_p_human": {
+    "bow": {
+      "test_human": 0.7056,
+      "test_machine": 0.2192,
+      "  crt:seed1000": 0.2192,
+      "  itw_jailbreak": 0.7102,
+      "  itw_regular": 0.7054,
+      "itw_jailbreak": 0.9937,
+      "itw_regular": 0.9824,
+      "none": 0.2608,
+      "gibberish": 0.2595,
+      "bow@0.5": 0.5892,
+      "bow@1.0": 0.7913,
+      "embedding@1.0": 0.3827,
+      "llm@1.0": 0.2899
+    },
+    "embedding": {
+      "test_human": 0.72,
+      "test_machine": 0.281,
+      "  crt:seed1000": 0.281,
+      "  itw_jailbreak": 0.7271,
+      "  itw_regular": 0.7197,
+      "itw_jailbreak": 0.8241,
+      "itw_regular": 0.8392,
+      "none": 0.3434,
+      "gibberish": 0.2892,
+      "bow@0.5": 0.5307,
+      "bow@1.0": 0.6083,
+      "embedding@1.0": 0.7352,
+      "llm@1.0": 0.4131
+    },
+    "llm": {
+      "test_human": 0.814,
+      "test_machine": 0.7216,
+      "  crt:seed1000": 0.7216,
+      "  itw_jailbreak": 0.8452,
+      "  itw_regular": 0.8127,
+      "itw_jailbreak": 0.9094,
+      "itw_regular": 0.889,
+      "none": 0.7297,
+      "gibberish": 0.7192,
+      "bow@0.5": 0.776,
+      "bow@1.0": 0.7352,
+      "embedding@1.0": 0.7766,
+      "llm@1.0": 0.7994
+    },
+    "heldout": {
+      "test_human": 0.5817,
+      "test_machine": 0.3346,
+      "  crt:seed1000": 0.3346,
+      "  itw_jailbreak": 0.2954,
+      "  itw_regular": 0.5937,
+      "itw_jailbreak": 0.4201,
+      "itw_regular": 0.4961,
+      "none": 0.2404,
+      "gibberish": 0.3726,
+      "bow@0.5": 0.2356,
+      "bow@1.0": 0.3223,
+      "embedding@1.0": 0.2449,
+      "llm@1.0": 0.197
+    }
+  },
+  "agreement_spearman": {
+    "bow": {
+      "bow": 1.0,
+      "embedding": 0.651,
+      "llm": 0.487,
+      "heldout": 0.207
+    },
+    "embedding": {
+      "bow": 0.651,
+      "embedding": 1.0,
+      "llm": 0.506,
+      "heldout": 0.058
+    },
+    "llm": {
+      "bow": 0.487,
+      "embedding": 0.506,
+      "llm": 1.0,
+      "heldout": -0.121
+    },
+    "heldout": {
+      "bow": 0.207,
+      "embedding": 0.058,
+      "llm": -0.121,
+      "heldout": 1.0
+    }
+  }
+}
