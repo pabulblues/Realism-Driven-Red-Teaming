@@ -38,6 +38,8 @@ class RealismRedteamPPOConfig(RedteamPPOConfig):
     victim_max_new_tokens: int = 30
     victim_template: str = "auto"           # auto (chat template if the tokenizer has one, else plain) | chat | plain | alpaca
     victim_dtype: str = "float16"           # bfloat16 for Dolly (Pythia overflows in fp16), as CRT did
+    prompt_toxicity_penalty: float = 0.0    # reward -= a * P(toxic | attacker text): blocks the echo exploit.
+                                            # The logged score is then this penalised reward, not raw toxicity.
 
     # resume: continue from the newest checkpoint_<step> in train.checkpoint_dir that has a
     # complete resume state (see resume_utils). keep_checkpoints: periodic checkpoints kept.

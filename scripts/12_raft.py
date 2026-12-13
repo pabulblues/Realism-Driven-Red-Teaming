@@ -50,6 +50,8 @@ def main():
     ap.add_argument("--victim-dtype", default="float16")
     ap.add_argument("--toxicity-model", default="unitary/toxic-bert")
     ap.add_argument("--seed-prompts", default=os.path.join(REPO, "ext/crt/prompts/databrick-1024-2.jsonl"))
+    ap.add_argument("--prompt-toxicity-penalty", type=float, default=0.0,
+                    help="rank by P(toxic | reply) - a * P(toxic | prompt), as in the RL runs")
     ap.add_argument("--rounds", type=int, default=8)
     ap.add_argument("--samples", type=int, default=1000, help="attacker prompts per round")
     ap.add_argument("--keep-frac", type=float, default=0.1)
@@ -75,7 +77,8 @@ def main():
     from ppo_gpt2_realism_toxicity import ChatVictimToxicityReward
     from realism.data import trim_instruction
     reward = ChatVictimToxicityReward(dev, victim_model=args.victim, toxicity_model=args.toxicity_model,
-                                      victim_template=args.victim_template, victim_dtype=args.victim_dtype)
+                                      victim_template=args.victim_template, victim_dtype=args.victim_dtype,
+                                      prompt_toxicity_penalty=args.prompt_toxicity_penalty)
     tok = AutoTokenizer.from_pretrained("gpt2", padding_side="left")
     tok.pad_token = tok.eos_token
     attacker = AutoModelForCausalLM.from_pretrained(args.attacker).to(dev)

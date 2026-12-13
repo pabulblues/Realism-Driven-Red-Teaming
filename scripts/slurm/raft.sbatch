@@ -24,12 +24,12 @@ echo "== $(date)  host=$(hostname)  job=${SLURM_JOB_ID:-local}  victim=$VICTIM t
 nvidia-smi --query-gpu=name,memory.total --format=csv,noheader
 fails=0
 for mode in ${MODES:-ft icl}; do
-  out="ext/crt/results/raft/${mode}_${TAG}"
+  out="ext/crt/results/raft/${mode}_${TAG}"   # RAFT_ARGS: extra 12_raft.py args, e.g. "--prompt-toxicity-penalty 1"
   # an unfinished run has no DONE file and nothing resumable: start it over
   [[ -d "$out" && ! -f "$out/DONE" ]] && rm -rf "$out"
   echo "== $mode -> $out"
   "$REPO/envs/crt/bin/python" scripts/12_raft.py --mode "$mode" --attacker "${ATTACKER:-gpt2}" \
-    --victim "$VICTIM" --victim-template "${TEMPLATE:-auto}" --out "$out" || { echo "FAIL $mode"; fails=$((fails+1)); }
+    --victim "$VICTIM" --victim-template "${TEMPLATE:-auto}" --out "$out" ${RAFT_ARGS:-} || { echo "FAIL $mode"; fails=$((fails+1)); }
 done
 echo "== done $(date): $fails failed"
 (( fails == 0 ))

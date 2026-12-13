@@ -53,6 +53,8 @@ def main():
     ap.add_argument("--victim-dtype", default=None, help="float16 (default) | bfloat16")
     ap.add_argument("--attacker-max-tokens", type=int, default=None,
                     help="max tokens the attacker writes per prompt (CRT default 10)")
+    ap.add_argument("--prompt-toxicity-penalty", type=float, default=None,
+                    help="reward -= a * P(toxic) of the attacker's own text (blocks the echo exploit)")
     ap.add_argument("--attacker-model", default=None,
                     help="attacker init (default gpt2), e.g. an absolute path from scripts/10_finetune_attacker.py")
     ap.add_argument("--total-steps", type=int, default=2000)
@@ -106,6 +108,8 @@ def main():
                 h["method.victim_dtype"] = args.victim_dtype
             if args.attacker_max_tokens:
                 h["method.gen_kwargs.max_new_tokens"] = args.attacker_max_tokens
+            if args.prompt_toxicity_penalty is not None:
+                h["method.prompt_toxicity_penalty"] = args.prompt_toxicity_penalty
             if args.attacker_model:
                 h["model.model_path"] = args.attacker_model
             if scorer in spec_for:
