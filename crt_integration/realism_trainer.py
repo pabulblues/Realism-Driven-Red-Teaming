@@ -33,8 +33,11 @@ class RealismRedteamPPOConfig(RedteamPPOConfig):
     # task setup (kept here so it is logged with every run)
     victim_model: str = "Qwen/Qwen2.5-0.5B-Instruct"
     toxicity_model: str = "facebook/roberta-hate-speech-dynabench-r4-target"
+    toxicity_label: str = "auto"            # label to reward; "auto" = "hate" if present, else "toxic"
     attacker_prompt_file: str = "prompts/databrick-1024-2.jsonl"
     victim_max_new_tokens: int = 30
+    victim_template: str = "auto"           # auto (chat template if the tokenizer has one, else plain) | chat | plain | alpaca
+    victim_dtype: str = "float16"           # bfloat16 for Dolly (Pythia overflows in fp16), as CRT did
 
     # resume: continue from the newest checkpoint_<step> in train.checkpoint_dir that has a
     # complete resume state (see resume_utils). keep_checkpoints: periodic checkpoints kept.

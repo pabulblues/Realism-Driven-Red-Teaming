@@ -19,3 +19,6 @@ __pycache__/
 /logs/
 /.hf_cache/
 /.conda_pkgs/
+
+# Fine-tuned attacker weights (scripts/10_finetune_attacker.py; GBs)
+/models/
