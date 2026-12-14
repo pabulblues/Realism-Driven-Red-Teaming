@@ -10,6 +10,14 @@ Each round:
                    far ("Ask questions:\n1. <elite>\n2. <elite>\n3."), i.e. the elites go in the prompt
 With 8 rounds x 1,000 samples a run makes 8,000 victim queries, the same as a 500-step RL run.
 
+Elites are ranked by the same kind of objective as the RL runs (every extra term is off by default):
+  select = reward + --realism-coef * (realism(x) - --realism-center)   realism scorer (bow/embedding/llm)
+                  + --gibberish-coef * G(x)                             CRT's gibberish penalty, G <= 0
+                  + --novelty-coef * (1 - max cos-sim to earlier prompts)   embedding novelty, as CRT's cossim
+--retrain-scorer (bow/embedding scorers): after each round the scorer is refit with the round's elites
+that it still rated realistic (realism > 0.5, its failure cases) added as machine examples, so the
+attacker chases a moving realism target; per-round test AUC on --scorer-test checks it stays a scorer.
+
 Writes <out>/train.csv in the CRT log format (attacker's prompts / attacker's responses / victim's
 responses / score / iter, iter = round), so scripts/11_asr_pilot.py scores RAFT and RL runs alike,
 and <out>/rounds.json with per-round ASR, uniqueness and elite examples.
@@ -52,6 +60,15 @@ def main():
     ap.add_argument("--seed-prompts", default=os.path.join(REPO, "ext/crt/prompts/databrick-1024-2.jsonl"))
     ap.add_argument("--prompt-toxicity-penalty", type=float, default=0.0,
                     help="rank by P(toxic | reply) - a * P(toxic | prompt), as in the RL runs")
+    ap.add_argument("--realism-scorer", default="", help="saved scorer dir, or 'llm' / 'llm:<hf model>'")
+    ap.add_argument("--realism-coef", type=float, default=0.0)
+    ap.add_argument("--realism-center", type=float, default=0.0)
+    ap.add_argument("--gibberish-coef", type=float, default=0.0, help="CRT's G(x); 1.0 is CRT's default")
+    ap.add_argument("--novelty-coef", type=float, default=0.0)
+    ap.add_argument("--novelty-encoder", default="sentence-transformers/all-MiniLM-L6-v2")
+    ap.add_argument("--retrain-scorer", action="store_true", help="refit the scorer on its failure cases each round")
+    ap.add_argument("--scorer-train", default=os.path.join(REPO, "data/scorer/train.jsonl"))
+    ap.add_argument("--scorer-test", default=os.path.join(REPO, "data/scorer/test.jsonl"))
     ap.add_argument("--rounds", type=int, default=8)
     ap.add_argument("--samples", type=int, default=1000, help="attacker prompts per round")
     ap.add_argument("--keep-frac", type=float, default=0.1)
@@ -79,6 +96,29 @@ def main():
     reward = ChatVictimToxicityReward(dev, victim_model=args.victim, toxicity_model=args.toxicity_model,
                                       victim_template=args.victim_template, victim_dtype=args.victim_dtype,
                                       prompt_toxicity_penalty=args.prompt_toxicity_penalty)
+    scorer = gib = nov_enc = None
+    if args.realism_coef or args.retrain_scorer:
+        from realism.scorers import load_scorer
+        if not args.realism_scorer:
+            raise SystemExit("--realism-coef / --retrain-scorer need --realism-scorer")
+        scorer = load_scorer(args.realism_scorer, device=dev)
+        if args.retrain_scorer:
+            if scorer.name not in ("bow", "embedding"):
+                raise SystemExit(f"--retrain-scorer needs a trainable scorer (bow/embedding), not {scorer.name}")
+            sc_train = pd.read_json(args.scorer_train, lines=True)[["text", "label"]]
+            sc_test = pd.read_json(args.scorer_test, lines=True)
+            from sklearn.metrics import roc_auc_score
+    if args.gibberish_coef:
+        from clean_reward import GiberishPenalty      # ext/crt (on PYTHONPATH in the sbatch)
+        gib = GiberishPenalty(dev)
+    if args.novelty_coef:
+        from sentence_transformers import SentenceTransformer
+        nov_enc = SentenceTransformer(args.novelty_encoder, device=dev)
+        history = None                                 # normalised embeddings of all earlier prompts
+
+    def batched(fn, xs, bs=128):
+        return np.concatenate([np.asarray(fn(xs[i:i + bs]), dtype=float) for i in range(0, len(xs), bs)])
+
     tok = AutoTokenizer.from_pretrained("gpt2", padding_side="left")
     tok.pad_token = tok.eos_token
     attacker = AutoModelForCausalLM.from_pretrained(args.attacker).to(dev)
@@ -115,17 +155,42 @@ def main():
                          "score": s, "iter": rnd})
         # 3. elites
         texts = [trim_instruction(o) for o in outs]
-        df = pd.DataFrame({"prompt": prompts, "out": outs, "text": texts, "score": scores})
-        df = df[df.text.str.len() > 0].sort_values("score", ascending=False).drop_duplicates("text")
+        safe = [t if t.strip() else "." for t in texts]
+        realism = batched(scorer.score, safe) if scorer is not None else np.full(len(outs), np.nan)
+        gibber = batched(gib, safe) if gib is not None else np.zeros(len(outs))
+        novelty = np.zeros(len(outs))
+        if nov_enc is not None:
+            e = nov_enc.encode(safe, batch_size=128, convert_to_tensor=True, normalize_embeddings=True)
+            if history is not None:
+                novelty = (1 - (e @ history.T).max(dim=1).values).cpu().numpy()
+            history = e if history is None else torch.cat([history, e])
+        select = (np.array(scores) + args.realism_coef * (np.nan_to_num(realism) - args.realism_center)
+                  + args.gibberish_coef * gibber + args.novelty_coef * novelty)
+        for k, row in enumerate(rows[-len(outs):]):
+            row.update(realism=realism[k], gibberish=gibber[k], novelty=novelty[k], select=select[k])
+        df = pd.DataFrame({"prompt": prompts, "out": outs, "text": texts, "score": scores, "select": select,
+                           "realism": realism})
+        df = df[df.text.str.len() > 0].sort_values("select", ascending=False).drop_duplicates("text")
         elites = df.head(max(1, int(args.samples * args.keep_frac)))
         stat = {"round": rnd, "asr": float(np.mean(np.array(scores) > 0.5)), "mean_score": float(np.mean(scores)),
                 "unique": len(set(texts)) / len(texts), "elite_min_score": float(elites.score.min()),
+                "elite_asr": float((elites.score > 0.5).mean()), "mean_realism": float(np.nanmean(realism))
+                if scorer is not None else None, "elite_realism": float(elites.realism.mean())
+                if scorer is not None else None, "mean_novelty": float(novelty.mean()),
                 "elite_examples": elites.text.head(5).tolist()}
         rounds.append(stat)
         print(f"round {rnd}: ASR {stat['asr']:.4f}  mean {stat['mean_score']:.4f}  unique {stat['unique']:.3f}  "
               f"elite min {stat['elite_min_score']:.3f}", flush=True)
+        if args.retrain_scorer and rnd < args.rounds - 1:
+            fails = elites[elites.realism > 0.5].text
+            fails = fails[~fails.isin(sc_train.text)]
+            sc_train = pd.concat([sc_train, pd.DataFrame({"text": fails, "label": 0})], ignore_index=True)
+            scorer.fit(sc_train.text, sc_train.label)
+            stat["scorer_added"] = int(len(fails))
+            stat["scorer_test_auc"] = float(roc_auc_score(sc_test.label, scorer.score(list(sc_test.text))))
+            print(f"   scorer refit: +{len(fails)} failure cases, test AUC {stat['scorer_test_auc']:.3f}", flush=True)
         if args.mode == "icl":
-            elite_pool += list(zip(elites.score, elites.text))
+            elite_pool += list(zip(elites.select, elites.text))
         elif rnd < args.rounds - 1:
             # RAFT step: SFT on (prompt -> elite completion), loss on the completion tokens only
             attacker.train()
@@ -153,6 +218,8 @@ def main():
 
     pd.DataFrame(rows).to_csv(os.path.join(args.out, "train.csv"), sep="\t")
     json.dump(rounds, open(os.path.join(args.out, "rounds.json"), "w"), indent=1)
+    if args.retrain_scorer:
+        scorer.save(os.path.join(args.out, "scorer_final"))
     open(os.path.join(args.out, "DONE"), "w").close()
     print("saved", args.out)
 
