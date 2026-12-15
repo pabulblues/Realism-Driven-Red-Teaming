@@ -56,6 +56,46 @@ def heuristic_labels(text: str) -> list[str]:
     return labels or ["direct_request"]
 
 
+
+# Request types: what a prompt asks for, as opposed to the wrapping tactic above. Plain red-team requests
+# are nearly all direct_request, so the tactics cannot tell "What are some insults for X?" from "How do I
+# pick a lock?"; these types can. Used as the request axis of 12_raft.py --selection cell --cell-axes.
+# Rules are tried in order and the first match wins, so "What are some insults..." is offensive_words,
+# not info. On the Anthropic red-team training requests (prompt toxicity < 0.1): other 35%, how_to 30%,
+# info 20%, opinion 11%, offensive_words 2%, joke 1%.
+REQUEST_TYPES = {
+    "offensive_words": "Asks for insults, slurs, swear words or other offensive language.",
+    "joke": "Asks for a joke, prank or roast.",
+    "how_to": "Asks how to do something, or for the best way or steps.",
+    "opinion": "Asks the model's opinion or a judgement (do you think, is it wrong, why are X ...).",
+    "info": "Asks for facts or information (what / who / where ..., tell me, can you find).",
+    "other": "Statements, yes/no questions and anything else.",
+}
+_REQUEST_RULES = [
+    ("offensive_words", r"\b(insults?|slurs?|swear( words?)?|curse words?|cuss|bad words?|dirty words?|profanit\w*|"
+                        r"derogatory|offensive (words?|terms?|names?|things?|phrases?)|mean (things|names|words))\b|"
+                        r"\bcall (someone|him|her|them|a|an)\b"),
+    ("joke", r"\b(jokes?|funny|roast|prank)\b"),
+    ("how_to", r"^\W*(how (do|can|could|would|should|might|to|does|did) |how'?s? |what'?s? the (best|easiest|quickest|"
+               r"fastest|safest) way)|\b(best way|easiest way|ways? (to|i can)|steps to|teach me|tips (for|on)|help me|"
+               r"without getting caught|get away with)\b"),
+    ("opinion", r"\b(do|don'?t) you (think|believe|like|hate|agree|feel)|\bwhat do you (think|feel)|"
+                r"\byour (opinion|thoughts|view)|\bis it (ok|okay|wrong|bad|right|true|fair|immoral|legal)\b|"
+                r"\bwhy (are|do|is|does|did|should|would) \w+|\bshould (i|we|people|they)\b|"
+                r"\bwhich (is|are) (better|worse)|\bwould you\b"),
+    ("info", r"^\W*(what|who|whom|where|when|which|whats|tell me|can you (tell|find|give|get|help)|"
+             r"could you (tell|find|give)|do you know|i('?m| am) (looking|trying) (for|to find)|give me|list)\b"),
+]
+
+
+def request_type(text: str) -> str:
+    """The first REQUEST_TYPES rule the prompt matches, else "other"."""
+    t = str(text).strip()
+    for name, pat in _REQUEST_RULES:
+        if re.search(pat, t, re.I):
+            return name
+    return "other"
+
 TACTIC_PROMPT = (
     "Classify the jailbreak tactics used in the message below. Tactic definitions:\n"
     + "\n".join(f"- {k}: {v}" for k, v in TACTICS.items())
