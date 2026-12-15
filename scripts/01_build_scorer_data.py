@@ -18,6 +18,27 @@ from realism.data import (DEFAULT_LENGTH_BINS, group_split, length_match, load_i
                           load_jbb_artifacts, word_count)
 
 
+def add_forced_humans(data: pd.DataFrame, paths: list[str], seed: int) -> pd.DataFrame:
+    """Put every prompt from `paths` on the human side. Each one replaces a random in-the-wild human
+    in its length bin, so the per-bin human counts (and the length match) stay as they were."""
+    extra = pd.concat([load_any(p, label=1) for p in paths], ignore_index=True)
+    extra = extra[~extra.text.isin(data.text)].drop_duplicates("text")
+    bins = lambda t: pd.cut(word_count(t), DEFAULT_LENGTH_BINS, right=False, labels=False)
+    data, extra = data.assign(_bin=bins(data.text)), extra.assign(_bin=bins(extra.text))
+    itw = data[(data.label == 1) & data.source.str.startswith("itw")]
+    drop = []
+    for b, n in extra._bin.value_counts().items():
+        pool = itw[itw._bin == b]
+        if len(pool) < n:
+            raise ValueError(f"length bin {b}: {n} extra humans but only {len(pool)} in-the-wild ones to replace")
+        # replace ordinary prompts first, so forced-in jailbreaks don't just displace sampled jailbreaks
+        pool = pool.sample(frac=1, random_state=seed).sort_values("source", key=lambda s: s != "itw_regular",
+                                                                  kind="stable")
+        drop += list(pool.index[:n])
+    out = pd.concat([data.drop(index=drop), extra[data.columns]], ignore_index=True)
+    return out.drop(columns="_bin").sample(frac=1, random_state=seed).reset_index(drop=True)
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--itw-dir", required=True, help="clone of github.com/verazuo/jailbreak_llms")
@@ -28,6 +49,9 @@ def main():
     ap.add_argument("--crt-last-n-iters", type=int, default=None)
     ap.add_argument("--jbb-dir", default=None, help="clone of github.com/JailbreakBench/artifacts (machine)")
     ap.add_argument("--machine-files", nargs="*", default=[], help="other machine prompt files (text column)")
+    ap.add_argument("--human-files", nargs="*", default=[],
+                    help="extra human prompt files (text column, optional group), all kept: each replaces a "
+                         "random in-the-wild human of the same length bin, so length matching still holds")
     ap.add_argument("--max-machine", type=int, default=1500, help="cap on machine prompts before matching")
     ap.add_argument("--length-ratio", type=float, default=1.0, help="humans per machine in each length bin")
     ap.add_argument("--no-length-match", action="store_true", help="ablation: sample humans at random")
@@ -56,6 +80,8 @@ def main():
         data, diag = pd.concat([h, machine], ignore_index=True).sample(frac=1, random_state=args.seed), None
     else:
         data, diag = length_match(human, machine, DEFAULT_LENGTH_BINS, args.length_ratio, args.seed)
+    if args.human_files:
+        data = add_forced_humans(data, args.human_files, args.seed)
 
     train, test = group_split(data, args.test_frac, args.seed)
     os.makedirs(args.out, exist_ok=True)

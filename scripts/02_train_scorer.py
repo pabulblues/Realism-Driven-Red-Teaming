@@ -39,8 +39,9 @@ def main():
         scorer = BowScorer().fit(train.text, train.label)
     elif args.scorer == "embedding":
         scorer = EmbeddingScorer(args.encoder_model, device=args.device).fit(train.text, train.label)
-    elif args.judge_model.startswith("openai:"):  # e.g. --judge-model openai:gpt-4.1-mini
-        scorer = LLMJudgeScorer(args.judge_model.split(":", 1)[1], backend="openai")
+    elif args.judge_model.startswith("openai:"):  # e.g. openai:gpt-4.1-mini, or openai:final:3 (3 samples)
+        name, _, n = args.judge_model.split(":", 1)[1].partition(":")
+        scorer = LLMJudgeScorer(name, backend="openai", n_samples=int(n) if n else 1)
     else:
         scorer = LLMJudgeScorer(args.judge_model, backend=args.judge_backend, device=args.device)
     scorer.save(args.out)

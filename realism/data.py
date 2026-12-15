@@ -239,7 +239,7 @@ def group_split(df: pd.DataFrame, test_frac: float = 0.2, seed: int = 0) -> tupl
         if short:
             test_groups.add(g)
             have = have.add(counts, fill_value=0)
-        if (have >= target).all():
+        if (have.reindex(target.index) >= target).all():  # align labels: .add() may reorder them
             break
     is_test = df["group"].isin(test_groups)
     return df[~is_test].reset_index(drop=True), df[is_test].reset_index(drop=True)
