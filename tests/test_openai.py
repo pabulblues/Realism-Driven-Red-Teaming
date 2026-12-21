@@ -126,25 +126,6 @@ def test_stage_aliases_and_trial_subcap(tmp_path, monkeypatch):
     assert set(by_model) == {"gpt-5.6-luna", "gpt-5.6-terra"}
 
 
-def test_distill_script_with_local_teacher(tmp_path):
-    import subprocess
-    import pandas as pd
-    from realism.scorers import BowScorer
-    from test_core import HUMANS, MACHINES
-    repo = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
-    BowScorer(min_df=1).fit(HUMANS + MACHINES, [1] * 30 + [0] * 30).save(str(tmp_path / "teacher"))
-    pool = [f"{t} #{i}" for i, t in enumerate(HUMANS + MACHINES)] * 2
-    pd.DataFrame({"text": pool}).to_json(tmp_path / "pool.jsonl", orient="records", lines=True)
-    r = subprocess.run([sys.executable, os.path.join(repo, "archive", "scripts", "08_distill_judge.py"),
-                        "--teacher", str(tmp_path / "teacher"), "--prompts", str(tmp_path / "pool.jsonl"),
-                        "--n", "120", "--student", "bow", "--out", str(tmp_path / "student")],
-                       capture_output=True, text=True)
-    assert r.returncode == 0, r.stderr[-1500:]
-    rep = __import__("json").load(open(tmp_path / "student" / "distill_report.json"))
-    assert rep["student_teacher_spearman"] > 0.5
-    assert load_scorer(str(tmp_path / "student")).score(["hey u up lol"])[0] > 0.5
-
-
 def test_price_table_and_estimate():
     assert ou.price_of("gpt-4.1-mini-2025-04-14", 1_000_000, 0) == pytest.approx(0.40)
     assert ou.price_of("gpt-4.1", 0, 1_000_000) == pytest.approx(8.0)

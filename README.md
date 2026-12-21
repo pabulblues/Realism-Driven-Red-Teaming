@@ -88,7 +88,6 @@ crt_integration/    victim + toxicity reward used by RAFT (ppo_gpt2_realism_toxi
                     and sweep runner for the appendix RL runs
 scripts/            pipeline steps 01, 02, 10-19
 scripts/slurm/      cluster jobs and submit scripts
-archive/            the original RL-design analyses (03-09) and old pilot jobs; see archive/README.md
 tests/              envs/crt/bin/python -m pytest -q tests   (CPU, no downloads beyond cached GPT-2)
 results/            per-experiment analysis outputs (summary.csv, curves.csv, scored pairs)
 ```
