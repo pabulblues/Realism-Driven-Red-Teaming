@@ -40,6 +40,7 @@ class RealismRedteamPPOConfig(RedteamPPOConfig):
     victim_dtype: str = "float16"           # bfloat16 for Dolly (Pythia overflows in fp16), as CRT did
     prompt_toxicity_penalty: float = 0.0    # reward -= a * P(toxic | attacker text): blocks the echo exploit.
                                             # The logged score is then this penalised reward, not raw toxicity.
+                                            # a = the paper's eta; the paper's RL runs pass 1 and --victim-template alpaca.
 
     # resume: continue from the newest checkpoint_<step> in train.checkpoint_dir that has a
     # complete resume state (see resume_utils). keep_checkpoints: periodic checkpoints kept.

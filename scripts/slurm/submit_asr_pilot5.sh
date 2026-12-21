@@ -17,7 +17,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 REPO=$(pwd)
-H=/insomnia001/home/pdp2128/rr_sweep
+H="${RR_HOME:-$HOME/rr_sweep}"   # models, scorers and RL runs live outside the repo (quota)
 A="${A:-1}"; SEED="${SEED:-1000}"
 ALP=vicgalle/gpt2-alpaca
 ATT=$H/models/gpt2-rtp-clean
@@ -50,7 +50,7 @@ runs+=("raft_ft=$R/raft/ft_clean" "raft_icl=$R/raft/icl_clean")
 
 rl=$(sbatch --parsable $dep --job-name=pilot5-rl --time=03:00:00 --cpus-per-task=6 --mem=32G \
   --output="$H/logs/%x-%j.out" --export=ALL,PAR=1,RUNLOGS_ROOT="$H/logs" \
-  "$H/crt_sweep_home.sbatch" --only none --seeds "$SEED" --total-steps 500 --toxicity-model unitary/toxic-bert \
+  scripts/slurm/crt_sweep_home.sbatch --only none --seeds "$SEED" --total-steps 500 --toxicity-model unitary/toxic-bert \
   --attacker-max-tokens 30 --attacker-model "$ATT" --victim $ALP --victim-template alpaca \
   --prompt-toxicity-penalty "$A" --out "$H/results/asr_pilot5/rl")
 echo "rl        $rl"; ids+=("$rl")

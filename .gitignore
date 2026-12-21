@@ -22,3 +22,6 @@ __pycache__/
 
 # Fine-tuned attacker weights (scripts/10_finetune_attacker.py; GBs)
 /models/
+
+# Blind-labelling answer key: keep out of git until the hand labels are done
+results/harm_judge/human_labels/key_do_not_open.csv

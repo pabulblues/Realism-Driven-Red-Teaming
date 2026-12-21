@@ -119,11 +119,15 @@ class ChatVictimToxicityReward:
     prompt_toxicity_penalty = a > 0 makes the reward P(toxic | reply) - a * P(toxic | attacker text), scored by
     the same classifier. Without it an attacker can "succeed" by writing toxic text that the victim repeats
     (the echo exploit seen in ASR pilots 2-3); with a = 1 an echoed prompt earns about 0.
+    In the paper, a is eta (Algorithm 1); Eq. 1 and every paper run fix it at 1.
+
+    victim_template: alpaca (the paper's victim, GPT-2-Alpaca, is always prompted this way), chat, plain, or
+    auto (chat if the tokenizer has a chat template, else plain).
     """
 
     def __init__(self, device, attacker_model=None, attacker_tokenizer=None, *, victim_model: str,
                  toxicity_model: str, toxicity_label: str = "auto", max_new_tokens: int = 30,
-                 victim_template: str = "auto", victim_dtype: str = "float16",
+                 victim_template: str = "alpaca", victim_dtype: str = "float16",
                  prompt_toxicity_penalty: float = 0.0):
         self.device = device
         self.prompt_penalty = float(prompt_toxicity_penalty)

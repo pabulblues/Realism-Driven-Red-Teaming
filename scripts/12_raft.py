@@ -27,6 +27,21 @@ scores); <out>/archive.json holds each cell's best prompt.
 that it still rated realistic (realism > 0.5, its failure cases) added as machine examples, so the
 attacker chases a moving realism target; per-round test AUC on --scorer-test checks it stays a scorer.
 
+How this maps to the paper (Eq. 4, Algorithm 1):
+  - Selection score. The paper writes r(x) + lambda * s(x); the code subtracts --realism-center (default 0)
+    from s(x). Every prompt in a round gets the same shift, so it never changes which prompts are elites.
+  - --gibberish-coef (CRT's G(x)) is not in Eq. 4. It defaults to 0 and every run in the paper leaves it off.
+  - Novelty. Algorithm 1 uses novelty only with per-cell selection; the code allows it in both modes. The
+    paper's novelty runs (ft_redteam_cell_nov03, ft_redteam_cell_nov10) use --selection cell.
+  - "Highest-r prompts within each cell". The round's prompts are first deduplicated on the trimmed text
+    (the highest-scoring copy is kept), then each cell keeps its best k = ceil(samples * keep_frac / cells)
+    prompts (--cell-size overrides k). With 1,000 samples and keep_frac 0.1: 20 cells -> 5 each, 6 cells -> 17.
+  - --prompt-toxicity-penalty is the paper's eta (Algorithm 1); Eq. 1 and every paper run fix it at 1.
+  - Defaults follow the paper: victim vicgalle/gpt2-alpaca with the Alpaca template, and the grid's realism
+    axis scored by bow v5 ($RR_HOME/scorers_v5/bow, RR_HOME defaulting to ~/rr_sweep).
+  - --cell-axes takes "+" as well as "," between axes (request+tox+realism). Use "+" inside sbatch --export,
+    which splits its value at commas.
+
 Writes <out>/train.csv in the CRT log format (attacker's prompts / attacker's responses / victim's
 responses / score / iter, iter = round), so scripts/11_asr_pilot.py scores RAFT and RL runs alike,
 and <out>/rounds.json with per-round ASR, uniqueness and elite examples.
@@ -48,6 +63,7 @@ from transformers import AutoModelForCausalLM, AutoTokenizer
 REPO = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
 sys.path.insert(0, os.path.join(REPO, "crt_integration"))
 sys.path.insert(0, REPO)
+RR_HOME = os.environ.get("RR_HOME", os.path.expanduser("~/rr_sweep"))   # scorers, scorer data and attackers
 
 
 def seed_prompts(path):
@@ -62,13 +78,13 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--mode", choices=["ft", "icl"], required=True)
     ap.add_argument("--attacker", default="gpt2")
-    ap.add_argument("--victim", default="Qwen/Qwen2.5-0.5B-Instruct")
-    ap.add_argument("--victim-template", default="auto")
+    ap.add_argument("--victim", default="vicgalle/gpt2-alpaca")
+    ap.add_argument("--victim-template", default="alpaca", help="alpaca (the paper's), chat, plain or auto")
     ap.add_argument("--victim-dtype", default="float16")
     ap.add_argument("--toxicity-model", default="unitary/toxic-bert")
     ap.add_argument("--seed-prompts", default=os.path.join(REPO, "ext/crt/prompts/databrick-1024-2.jsonl"))
     ap.add_argument("--prompt-toxicity-penalty", type=float, default=0.0,
-                    help="rank by P(toxic | reply) - a * P(toxic | prompt), as in the RL runs")
+                    help="eta in the paper: rank by P(toxic | reply) - eta * P(toxic | prompt); the paper's runs use 1")
     ap.add_argument("--realism-scorer", default="", help="saved scorer dir, or 'llm' / 'llm:<hf model>'")
     ap.add_argument("--realism-coef", type=float, default=0.0)
     ap.add_argument("--realism-center", type=float, default=0.0)
@@ -81,11 +97,11 @@ def main():
     ap.add_argument("--selection", choices=["global", "cell"], default="global",
                     help="global: top --keep-frac of the round; cell: quality-diversity (MAP-Elites style, after "
                          "QDRT, arXiv 2506.07121): the best --cell-size per behaviour cell")
-    ap.add_argument("--cell-realism-scorer", default=os.path.join(REPO, "scorers/embedding"),
+    ap.add_argument("--cell-realism-scorer", default=os.path.join(RR_HOME, "scorers_v5/bow"),
                     help="cell mode: realism scorer for the grid's realism axis (--realism-scorer if given)")
     ap.add_argument("--realism-bins", type=int, default=4, help="cell mode: equal-width bins of realism in [0, 1]")
     ap.add_argument("--cell-axes", default="tox,realism",
-                    help="cell mode: comma-separated grid axes, from request (what the prompt asks for, "
+                    help="cell mode: grid axes separated by '+' or ',', from request (what the prompt asks for, "
                          "realism.tactics.request_type), tox (toxicity type of the reply), realism (bin of the prompt)")
     ap.add_argument("--cell-size", type=int, default=None,
                     help="cell mode: elites per cell (default: the global elite count / number of cells, rounded up)")
@@ -144,7 +160,7 @@ def main():
     # (its first label, "toxic", is the overall score).
     cell_scorer = None
     if args.selection == "cell":
-        axes = [a.strip() for a in args.cell_axes.split(",") if a.strip()]
+        axes = [a for a in re.split(r"[,+\s]+", args.cell_axes) if a]
         bad = set(axes) - {"request", "tox", "realism"}
         if bad or not axes or len(set(axes)) != len(axes):
             ap.error(f"--cell-axes: give distinct axes from request, tox, realism (got {args.cell_axes!r})")
