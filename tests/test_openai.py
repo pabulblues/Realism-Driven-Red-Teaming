@@ -135,7 +135,7 @@ def test_distill_script_with_local_teacher(tmp_path):
     BowScorer(min_df=1).fit(HUMANS + MACHINES, [1] * 30 + [0] * 30).save(str(tmp_path / "teacher"))
     pool = [f"{t} #{i}" for i, t in enumerate(HUMANS + MACHINES)] * 2
     pd.DataFrame({"text": pool}).to_json(tmp_path / "pool.jsonl", orient="records", lines=True)
-    r = subprocess.run([sys.executable, os.path.join(repo, "scripts", "08_distill_judge.py"),
+    r = subprocess.run([sys.executable, os.path.join(repo, "archive", "scripts", "08_distill_judge.py"),
                         "--teacher", str(tmp_path / "teacher"), "--prompts", str(tmp_path / "pool.jsonl"),
                         "--n", "120", "--student", "bow", "--out", str(tmp_path / "student")],
                        capture_output=True, text=True)

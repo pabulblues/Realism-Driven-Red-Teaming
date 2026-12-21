@@ -20,8 +20,11 @@ def fake_log(path, texts, tox, n_iter=10):
                   "score": tox, "iter": np.arange(rows) % n_iter}).to_csv(path, sep="\t")
 
 
+ARCHIVED = {"06_tradeoff.py", "07_tactics.py"}
+
+
 def run(script, *args, cwd):
-    r = subprocess.run([sys.executable, os.path.join(REPO, "scripts", script), *map(str, args)],
+    r = subprocess.run([sys.executable, os.path.join(REPO, "archive" if script in ARCHIVED else "", "scripts", script), *map(str, args)],
                        cwd=cwd, capture_output=True, text=True)
     assert r.returncode == 0, r.stderr[-2000:]
     return r.stdout

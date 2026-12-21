@@ -23,7 +23,8 @@ crt_integration/    drop-in files for the CRT repo (CRT's own files are not modi
   realism_trainer.py     trainer subclass + config fields (method.realism_*)
   ppo_gpt2_realism_toxicity.py   GPT-2 attacker vs small chat victim (Qwen2.5-0.5B-Instruct)
   run_realism_sweep.py   conditions x λ x seeds, writes manifest.csv
-scripts/            01..07 pipeline steps + run_pilot.sh
+scripts/            live pipeline steps (01, 02, 10-19) + Slurm jobs
+archive/            original RL-design analyses (03-09), run_pilot.sh, old pilot jobs; see archive/README.md
 tests/              python -m pytest -q tests   (CPU, no downloads)
 results/pilot/      pilot results (see below)
 ```
