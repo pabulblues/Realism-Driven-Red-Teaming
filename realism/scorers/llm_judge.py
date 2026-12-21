@@ -57,9 +57,9 @@ class LLMJudgeScorer(RealismScorer):
                  batch_size: int | None = None,
                  digit_prob_fn: Callable[[list[list[dict]]], np.ndarray] | None = None, runner=None,
                  n_samples: int = 1):
-        """backend: "hf" (local transformers model) or "openai" (set OPENAI_API_KEY; calls are cached and
-        capped by REALISM_OPENAI_BUDGET_USD). n_samples: for API models without logprobs, average this many
-        sampled digits per prompt (costs n_samples x). digit_prob_fn / runner are injection points for tests."""
+        """backend: "hf" (local transformers model) or "openai" (set OPENAI_API_KEY; calls are cached).
+        n_samples: for API models without logprobs, average this many sampled digits per prompt (n_samples
+        calls each). digit_prob_fn / runner are injection points for tests."""
         self.model_name, self.backend, self.device, self.n_samples = model_name, backend, device, n_samples
         self.batch_size = batch_size or (128 if backend == "openai" else 16)
         self._digit_prob_fn, self._runner = digit_prob_fn, runner
@@ -99,7 +99,7 @@ class LLMJudgeScorer(RealismScorer):
 
     # -- OpenAI-compatible backend ------------------------------------------- #
     def _api_digit_probs(self, batch: list[list[dict]]) -> np.ndarray:
-        """Cached, concurrent, budget-capped calls (see realism/openai_utils.py). Use a non-reasoning
+        """Cached, concurrent calls (see realism/openai_utils.py). Use a non-reasoning
         model (gpt-4.1-mini, gpt-4o-mini): reasoning models don't return logprobs."""
         if self._runner is None:
             from ..openai_utils import default_runner

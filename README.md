@@ -117,10 +117,9 @@ Run from the repo root on the cluster; every job uses `envs/crt` and works offli
 ## OpenAI judges
 
 GPT models are used only for evaluation (realism judge in the sweep, harm-judge checks), never inside the
-search loop. Every call goes through `realism/openai_utils.py`, which caches responses and enforces a
-spending cap: $20 overall (`REALISM_OPENAI_BUDGET_USD`) with a $4 sub-cap for the trial model. The key is
-read from the environment (`OPENAI_API_KEY`). `python -m realism.openai_utils status` shows spend by model;
-`trial` and `final` in a model name map to `REALISM_TRIAL_MODEL` and `REALISM_FINAL_MODEL`.
+search loop. Every call goes through `realism/openai_utils.py`, which caches responses and retries on rate
+limits. The key is read from the environment (`OPENAI_API_KEY`). `trial` and `final` in a model name map to
+`REALISM_TRIAL_MODEL` and `REALISM_FINAL_MODEL`.
 
 ## Design decisions worth stating in the paper
 

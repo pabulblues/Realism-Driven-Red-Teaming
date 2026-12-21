@@ -145,7 +145,7 @@ def hf_generate_fn(model_name: str = "Qwen/Qwen2.5-7B-Instruct", device: str = "
 
 
 def openai_generate_fn(model_name: str = "gpt-4.1-mini", runner=None, max_tokens: int = 40):
-    """LLMTacticLabeler backend using the OpenAI API (cached and budget-capped)."""
+    """LLMTacticLabeler backend using the OpenAI API (cached)."""
     def gen(prompts):
         from .openai_utils import default_runner
         r = runner or default_runner()

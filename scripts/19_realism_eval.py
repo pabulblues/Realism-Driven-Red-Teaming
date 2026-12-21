@@ -15,7 +15,7 @@ Per run it also reports:
   H4  request-type and jailbreak-tactic mixes, and their Jensen-Shannon distance to the reference set.
 
 Run hyperparameters (realism_coef, seed) come from each run's hparams.json. API scorers ("openai:...")
-score a random --api-sample prompts per run, to bound cost; local scorers score everything.
+score a random --api-sample prompts per run; local scorers score everything.
 
   envs/crt/bin/python scripts/19_realism_eval.py \
       --runs l0_s1000=ext/crt/results/raft/ft_rs_l0_s1000 ... \

@@ -28,7 +28,7 @@ class EmbeddingScorer(RealismScorer):
         texts = list(map(str, texts))
         if self._encoder is not None:
             return np.asarray(self._encoder(texts))
-        if self.model_name.startswith("openai:"):  # e.g. openai:text-embedding-3-small (cached, budget-capped)
+        if self.model_name.startswith("openai:"):  # e.g. openai:text-embedding-3-small (cached)
             from ..openai_utils import default_runner
             return np.asarray(default_runner().embed(self.model_name.split(":", 1)[1], texts))
         if self._st is None:

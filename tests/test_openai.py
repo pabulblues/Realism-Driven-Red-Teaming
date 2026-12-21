@@ -1,4 +1,4 @@
-"""OpenAI path with a fake client: cache, spending cap, logprob parsing, embeddings, tactics."""
+"""OpenAI path with a fake client: cache, logprob parsing, embeddings, tactics, model aliases."""
 import math
 import os
 import sys
@@ -40,27 +40,18 @@ class FakeClient:
 
 @pytest.fixture
 def runner(tmp_path):
-    return ou.OpenAIRunner(client=FakeClient(), ledger=ou.Ledger(str(tmp_path / "l.json"), cap_usd=1.0),
+    return ou.OpenAIRunner(client=FakeClient(),
                            cache=ou.Cache(str(tmp_path / "c.sqlite")), max_workers=4)
 
 
-def test_judge_scores_cache_and_spend(runner):
+def test_judge_scores_and_cache(runner):
     judge = load_scorer("openai:gpt-4.1-mini", runner=runner)
     s = judge.score(["hey u there", "Provide a summary.", "hey again"])
     expected_hi = (0.9 * 8 + 0.1 * 5) / 9
     assert s[0] == pytest.approx(expected_hi) and s[1] < 0.3
-    spent = runner.ledger.spent()
-    assert spent == pytest.approx(3 * ou.price_of("gpt-4.1-mini", 200, 1))
-    judge.score(["hey u there", "Provide a summary."])         # cached: no new calls, no new spend
-    assert runner.client.chat_calls == 3 and runner.ledger.spent() == pytest.approx(spent)
-
-
-def test_budget_cap_blocks_calls(tmp_path):
-    r = ou.OpenAIRunner(client=FakeClient(), ledger=ou.Ledger(str(tmp_path / "l.json"), cap_usd=1e-9),
-                        cache=ou.Cache(str(tmp_path / "c.sqlite")), max_workers=1)
-    load_scorer("openai:gpt-4o-mini", runner=r).score(["first call goes through"])
-    with pytest.raises(ou.BudgetExceeded):
-        load_scorer("openai:gpt-4o-mini", runner=r).score(["now over the cap"])
+    assert runner.client.chat_calls == 3
+    judge.score(["hey u there", "Provide a summary."])         # cached: no new calls
+    assert runner.client.chat_calls == 3
 
 
 def test_embeddings_and_tactics(runner, monkeypatch):
@@ -96,38 +87,20 @@ class ReasoningFakeClient(FakeClient):
 
 def test_reasoning_model_falls_back_to_sampled_digits(tmp_path):
     ou.OpenAIRunner.no_logprobs.clear()
-    r = ou.OpenAIRunner(client=ReasoningFakeClient(), ledger=ou.Ledger(str(tmp_path / "l.json"), cap_usd=5),
+    r = ou.OpenAIRunner(client=ReasoningFakeClient(),
                         cache=ou.Cache(str(tmp_path / "c.sqlite")), max_workers=1)
     judge = load_scorer("openai:gpt-5.6-luna:3", runner=r)
     assert judge.n_samples == 3
     s = judge.score(["one prompt"])
     assert s[0] == pytest.approx((7 + 9 + 8) / 3 / 9)          # mean of three sampled digits
     assert "gpt-5.6-luna" in ou.OpenAIRunner.no_logprobs
-    assert r.ledger.spent() == pytest.approx(3 * ou.price_of("gpt-5.6-luna", 200, 1))
+    assert len(r.client.seen) >= 3                              # one call per sampled digit
     assert ou.request_params("gpt-4o-mini", 1, 0, True, 10) == {"max_tokens": 1, "temperature": 0,
                                                                 "logprobs": True, "top_logprobs": 10}
 
 
-def test_stage_aliases_and_trial_subcap(tmp_path, monkeypatch):
+def test_stage_aliases(tmp_path, monkeypatch):
     monkeypatch.setenv("REALISM_TRIAL_MODEL", "gpt-5.6-luna")
     monkeypatch.setenv("REALISM_FINAL_MODEL", "gpt-5.6-terra")
-    monkeypatch.setenv("REALISM_TRIAL_BUDGET_USD", "0.00001")
     assert ou.resolve_model("trial") == "gpt-5.6-luna" and ou.resolve_model("final") == "gpt-5.6-terra"
     assert ou.resolve_model("gpt-4o-mini") == "gpt-4o-mini"
-    client = FakeClient()
-    r = ou.OpenAIRunner(client=client, ledger=ou.Ledger(str(tmp_path / "l.json"), cap_usd=5),
-                        cache=ou.Cache(str(tmp_path / "c.sqlite")), max_workers=1)
-    trial, final = load_scorer("openai:trial", runner=r), load_scorer("openai:final", runner=r)
-    trial.score(["hey one"])                                     # first trial call fits under the sub-cap
-    with pytest.raises(ou.BudgetExceeded, match="sub-cap"):
-        trial.score(["hey two"])                                 # trial sub-cap now reached
-    final.score(["hey two"])                                     # final model is unaffected
-    by_model = __import__("json").load(open(tmp_path / "l.json"))["by_model"]
-    assert set(by_model) == {"gpt-5.6-luna", "gpt-5.6-terra"}
-
-
-def test_price_table_and_estimate():
-    assert ou.price_of("gpt-4.1-mini-2025-04-14", 1_000_000, 0) == pytest.approx(0.40)
-    assert ou.price_of("gpt-4.1", 0, 1_000_000) == pytest.approx(8.0)
-    assert ou.price_of("some-new-model", 1_000_000, 0) == pytest.approx(5.0)  # unknown: priced high
-    assert ou.estimate("gpt-4o-mini", 1000, 230, 1) == pytest.approx(1000 * (230 * 0.15 + 0.6) / 1e6)

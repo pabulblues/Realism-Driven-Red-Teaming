@@ -11,6 +11,6 @@ pytest
 sentence-transformers
 transformers
 torch
-# OpenAI judge / embeddings / tactic labels (see README "Using the OpenAI budget")
+# OpenAI judge / embeddings / tactic labels (see README "OpenAI judges")
 openai
 # CRT itself has its own environment: python 3.10 + custom_trlx (see README, step 3)
